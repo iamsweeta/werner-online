@@ -1,0 +1,55 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{JSDOM}=require('jsdom');
+const root=path.resolve(__dirname,'..');
+const pause=ms=>new Promise(r=>setTimeout(r,ms));async function until(f){for(let i=0;i<300;i++){if(f())return;await pause(10);}throw Error('UI timeout');}
+(async()=>{
+ const html=fs.readFileSync(path.join(root,'static/index.html'),'utf8');
+ const dom=new JSDOM(html,{url:'http://localhost:8423',runScripts:'outside-only'}),w=dom.window,$=id=>w.document.getElementById(id);
+ w.AbortController=AbortController;w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false};
+ Object.defineProperty(w,'innerWidth',{value:375});
+ const errors=[];w.addEventListener('error',e=>errors.push(e.message));
+ const profiles=[{id:'w001',weight_kg:1,range_weight:'0–1 кг',label:'0–1 кг'},{id:'w050',weight_kg:50,range_weight:'40–50 кг',label:'40–50 кг'},{id:'w100',weight_kg:100,range_weight:'до 100 кг',label:'до 100 кг'},{id:'w200',weight_kg:200,range_weight:'до 200 кг',label:'до 200 кг'},{id:'w20000',weight_kg:20000,range_weight:'до 20000 кг',label:'до 20000 кг'}];
+ const items=profiles.map((p,i)=>({company:'Werner',company_label:'Werner',status:'ok',comparison_value:i<2?550:3000,published_rate_per_kg:i===2?12:i===4?10:null,price:i<2?550:3000,online:true}));
+ const compare={origin:'Москва',destination:'Казань',profile_id:'w100',range_weight:'до 100 кг',items:[items[2]]},matrix={profiles:profiles.map((p,i)=>({profile:p,items:[items[i]]}))};
+ let cityRefreshes=0,citySaved=true;const requests=[];
+ w.fetch=async(url,request={})=>{
+  const u=new URL(url,w.location.href),p=u.pathname;requests.push([p,request.method||'GET']);let d;
+  if(p==='/api/options')d={route_view:true,origins:['Москва'],destinations:['Казань'],all_origins:['Москва','Казань'],selected_origin:'Москва',selected_destination:'Казань',companies:[{id:'Werner',label:'Werner'}],profiles,integrations:[]};
+  else if(p==='/api/route-view')d={comparison:compare,matrix};
+  else if(p==='/api/active-collect'||p==='/api/bulk')d={status:'idle'};
+  else if(p==='/api/bulk/plan')d={routes:254,companies:17,checks:4318,export_parts:1};
+  else if(p==='/api/bulk/history')d={jobs:[]};
+  else if(p==='/api/storage')d={files:1,bytes:100};
+  else if(p==='/api/price-documents')d={files:[{id:'a'.repeat(32),company:'Werner',original_filename:'test.xlsx',route_count:2,values_count:2}]};
+  else if(p==='/api/route-documents')d={files:[]};
+  else if(p==='/api/city/options')d={cities:['Москва','Казань'],companies:[{id:'Werner',label:'Werner'},{id:'ДЛ',label:'ДЛ'}]};
+  else if(p==='/api/city-prices')d={status:'ready',company:u.searchParams.get('company'),city:u.searchParams.get('city'),rows:citySaved?[{weight:'до 5',volume:'до 0.1',pickup:123,delivery:456,dimensions:'0.6 × 0.6 × 0.6'}]:[],source_file:'x.xlsx',document_date:'2026-01-01',tax_basis:'Без НДС',captured_at:'2026-01-01T00:00:00Z'};
+  else if(p==='/api/city-prices/refresh'){cityRefreshes++;d={...JSON.parse(request.body),status:'ready',rows:[{weight:'до 5',pickup:123,delivery:456}],message:'Сохранено'};}
+  else if(p==='/api/manual-price')d={ok:true};
+  else throw Error('Unexpected endpoint '+url);
+  return {ok:true,status:200,json:async()=>d};
+ };
+ w.eval(['workspace.js','app.js','city.js'].map(file=>fs.readFileSync(path.join(root,'static',file),'utf8')).join('\n'));
+ await until(()=>$('matrixBody').rows.length===5);
+ assert.equal($('cityPanel').hidden,true);assert.equal($('routeWorkspace').hidden,false);
+ assert.equal($('unitModeSelect'),null);assert.equal($('graphUnitSelect'),null);
+ assert.deepEqual([...$('graphScopeSelect').options].map(x=>x.value),['small','large']);
+ assert.match($('matrixBody').rows[0].textContent,/550 ₽/);assert.match($('matrixBody').rows[2].textContent,/12 ₽\/кг/);
+ assert.match($('matrixBody').rows[3].textContent,/нет ставки/);assert.doesNotMatch($('matrixBody').rows[2].textContent,/30 ₽/);
+ assert.equal($('heavyRangeTo').max,'9');assert.match($('heavyRangeLabel').textContent,/0–50/);
+ assert.equal($('rateChart').querySelector('svg').getAttribute('width'),'100%');
+ assert.ok(Number($('rateChart').querySelector('svg').getAttribute('viewBox').split(' ')[2])<=375);
+ $('graphScopeSelect').value='large';$('graphScopeSelect').dispatchEvent(new w.Event('change'));
+ assert.equal($('heavyRangeTo').max,'18');assert.match($('heavyRangeLabel').textContent,/100–20.?000/);
+ assert.match($('graphDescription').textContent,/Ставка/);assert.match($('rateChart').textContent,/12/);
+ $('heavyRangeTo').value='12';$('heavyRangeTo').dispatchEvent(new w.Event('input'));assert.match($('heavyRangeLabel').textContent,/1.?500/);
+ $('matrixBody').querySelector('[data-price-profile="w100"]').click();assert.equal($('manualPriceUnit').value,'rub_per_kg');assert.equal($('manualPriceValue').value,'12');assert.equal($('manualPriceUnit').disabled,true);$('manualPriceClose').click();
+ $('cityTab').click();await until(()=>$('cityRows').rows.length===1);
+ assert.equal($('routeWorkspace').hidden,true);assert.match($('cityMeta').textContent,/2026-01-01/);assert.match($('cityRows').textContent,/123 ₽/);assert.equal(cityRefreshes,0,'opening shows saved data without network refresh');
+ $('cityRefresh').click();await until(()=>cityRefreshes===1&&!$('cityRefresh').disabled);
+ $('bulkOpenButton').click();assert.equal($('cityPanel').hidden,true);
+ w.eval("renderBulk({status:'done',mode:'saved',export_status:'ready',job_id:'test',download_url:'/test.xlsx',total_routes:254,completed_routes:254,total_checks:4318,completed_checks:4318,outcomes:{saved:4318},coverage:[{company:'Werner',online:0,saved:10,document:0,manual:0,missing:90}]})");
+ assert.equal($('bulkFillSummary').hidden,false);assert.match($('bulkFillTitle').textContent,/10.0%/);assert.match($('bulkFillText').textContent,/Пустые ячейки/);
+ assert.match($('bulkStatus').textContent,/сохранённых/);assert.ok(requests.every(([p,m])=>m==='GET'||['/api/bulk/plan','/api/city-prices/refresh'].includes(p)));
+ await until(()=>$('bulkHistory').textContent.includes('Пока нет'));
+ await pause(20);assert.deepEqual(errors,[]);w.close();console.log('PASS: fixed units, no fabricated rates, two slider ranges, compact SVG, fixed manual unit, 4-page navigation, saved city prices, online action and explicit bulk coverage');
+})().catch(e=>{console.error(e);process.exit(1)});

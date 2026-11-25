@@ -21,7 +21,7 @@ from .v42_collectors import collect_selected, LOG_PATH
 from .cities import city_names, main_cities, MAIN_ORIGINS
 from .tariff_model import tariff_value, tariff_unit, is_rate_profile
 
-VERSION="63.3"
+VERSION="64.0"
 PORT=8423
 STATIC_DIR=BASE_DIR/"static"
 SETTINGS_PATH=RUNTIME_DIR/"settings.json"
@@ -149,6 +149,52 @@ def route_view(origin:str,destination:str,profile:str='w100',companies:str|None=
     selected=_companies(companies);packs=route_packs(origin,destination)
     return {'comparison':_comparison(origin,destination,profile,selected,packs),
             'matrix':{'version':VERSION,'origin':origin,'destination':destination,'profiles':matrix(origin,destination,selected,packs=packs)}}
+
+
+@app.get('/api/city/options')
+def city_options():
+    from .city_tariffs import options
+    return options()
+
+
+@app.get('/api/city-prices')
+def city_prices(company:str,city:str):
+    from .city_tariffs import status
+    try:return status(company,city)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
+
+class CityRequest(BaseModel):
+    company:str
+    city:str
+    document_id:str|None=None
+
+
+@app.post('/api/city-prices/refresh',status_code=202)
+def city_refresh(body:CityRequest):
+    from .city_tariffs import start
+    try:return start(body.company,body.city,body.document_id)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
+
+@app.get('/api/city-prices/source')
+def city_source(company:str,city:str):
+    from .city_tariffs import status
+    from . import v42_engine as engine
+    import re
+    try:data=status(company,city)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+    filename=data.get('source_file','')
+    if data.get('uploaded'):
+        from .price_library import original
+        try:meta,file=original(data.get('document_id'))
+        except ValueError as exc:raise HTTPException(404,str(exc)) from exc
+    else:
+        if not re.fullmatch(r'[a-f0-9]{64}\.(xlsx|xls|pdf|zip)',filename):raise HTTPException(404,'Исходный файл не сохранён')
+        file=engine.RUNTIME_DIR/'city'/'files'/filename
+    file=data_store.materialize(file) if data_store.managed(file) else file
+    if not file.is_file():raise HTTPException(404,'Исходный файл не найден')
+    return FileResponse(file,filename='city_price'+file.suffix)
 
 
 @app.post('/api/import/preview')
@@ -594,32 +640,36 @@ async def settings_post(request:Request):
     _save_settings(allowed); return {"ok":True}
 
 @app.get("/api/export/excel")
-def export_excel(origin:str,destination:str,profile:str="w100",companies:str|None=None,view:str="total",live_only:bool=False,include_imports:bool=True,layout:str="customer",all_loaded:bool=False):
+def export_excel(origin:str,destination:str,profile:str="w100",companies:str|None=None,view:str="tariff",live_only:bool=False,include_imports:bool=True,layout:str="customer",all_loaded:bool=False):
     from io import BytesIO
     from openpyxl import Workbook
     if layout not in {'customer','matrix','route'}:raise HTTPException(400,'Неизвестный формат Excel')
-    if layout=='route' and view not in {'total','per_kg'}:raise HTTPException(400,'Неизвестная единица измерения')
+    if view not in {'tariff','total','per_kg'}:raise HTTPException(400,'Неизвестный режим цены')
+    # Legacy view parameters are accepted, but the customer units are fixed.
     if layout == 'customer':
         from .excel_export import export_bytes
         origin,destination=_validate_route(origin,destination)
         content=export_bytes(origin,destination,_companies(companies),live_only=live_only,
                              include_imports=include_imports,all_loaded=all_loaded)
         return Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition":"attachment; filename=tariffs_v510_customer.xlsx"})
-    origin,destination=_validate_route(origin,destination); selected=_companies(companies); rows=matrix(origin,destination,selected); per_kg=str(view).lower()=="per_kg"
-    wb=Workbook(); ws=wb.active; ws.title="Тарифы"; ws.append(["Маршрут",f"{origin} → {destination}"]); ws.append(["Версия",VERSION]); ws.append(["Режим","Расчётная стоимость: сумма отправки ÷ контрольный вес, ₽/кг; МИН — ₽" if per_kg else "Стоимость отправки, ₽"]); ws.append([])
+                        headers={"Content-Disposition":"attachment; filename=tariffs_v640_customer.xlsx"})
+    origin,destination=_validate_route(origin,destination); selected=_companies(companies)
+    packs=route_packs(origin,destination)
+    if not include_imports:packs=(packs[0],packs[1],{})
+    rows=matrix(origin,destination,selected,packs=packs)
+    wb=Workbook(); ws=wb.active; ws.title="Тарифы"; ws.append(["Маршрут",f"{origin} → {destination}"]); ws.append(["Версия",VERSION]); ws.append(["Режим","До 50 кг и МИН — ₽ за отправку; от 100 кг — опубликованная ставка ₽/кг"]); ws.append([])
     ws.append(["Диапазон","Тип","Ед."]+[COMPANY_LABELS[c] for c in selected])
     for row in rows:
-        p=row["profile"]; row_per_kg=per_kg and not p.get("is_minimum_profile"); unit="₽/кг" if row_per_kg else "₽"; vals=[]
+        p=row["profile"]; row_per_kg=is_rate_profile(p); unit="₽/кг" if row_per_kg else "₽"; vals=[]
         for item in row["items"]:
             if live_only and not item.get('online') and not (include_imports and item.get('uploaded')):
                 vals.append(None)
             elif item.get("comparison_value") is not None:
-                v=item["comparison_value"] / p["weight_kg"] if row_per_kg else item["comparison_value"]
+                v=tariff_value(item,p)
                 vals.append(round(float(v),4) if v is not None else None)
             elif item.get("price_is_minimum"):vals.append(None)
             else:vals.append(None)
-        ws.append([p["range_weight"],"Минимум" if p.get("is_minimum_profile") else "Расчётная стоимость" if per_kg else "Стоимость отправки",unit]+vals)
+        ws.append([p["range_weight"],"Минимум" if p.get("is_minimum_profile") else "Ставка за кг" if row_per_kg else "За отправку",unit]+vals)
     audit=wb.create_sheet('Источники')
     audit.append(['Компания','Диапазон','Источник данных','Получено / импортировано','Официальный URL','Расчёт','Ошибка онлайн-обновления','Имя файла пользователя','Дата в документе','SHA256','Страница / строка','Условия НДС'])
     for row in rows:
@@ -663,8 +713,8 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
             cell.fill=PatternFill('solid',fgColor='EDF2FF');cell.font=Font(bold=True)
             cell.alignment=Alignment(wrap_text=True,vertical='center')
         audit.row_dimensions[1].height=42;audit.auto_filter.ref=audit.dimensions
-    ws.freeze_panes="D6"; out=BytesIO(); wb.save(out); suffix="perkg" if per_kg else "total"
-    disposition=f'attachment; filename=tariffs_v510_{suffix}.xlsx'
+    ws.freeze_panes="D6"; out=BytesIO(); wb.save(out)
+    disposition='attachment; filename=tariffs_v640_matrix.xlsx'
     if layout=='route':
         from urllib.parse import quote as urlquote
         stamp=datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
@@ -674,7 +724,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
 
 
 @app.get('/api/export/route')
-def export_route(origin:str,destination:str,companies:str|None=None,view:str='total',live_only:bool=False,include_imports:bool=True):
+def export_route(origin:str,destination:str,companies:str|None=None,view:str='tariff',live_only:bool=False,include_imports:bool=True):
     """Independent file containing only this route; never the customer book."""
     return export_excel(origin,destination,companies=companies,view=view,live_only=live_only,
                         include_imports=include_imports,layout='route',all_loaded=False)

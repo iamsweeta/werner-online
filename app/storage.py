@@ -80,7 +80,7 @@ def backup():
                     try:source.backup(destination)
                     finally:destination.close();source.close()
                     add(snapshot,relative)
-                for folder_name,pattern in [('manual','*.json'),('routes','*.json'),('collect_jobs','*.json'),('downloads','*')]:
+                for folder_name,pattern in [('manual','*.json'),('routes','*.json'),('collect_jobs','*.json'),('downloads','*'),('city','*.json'),('city/files','*')]:
                     for path in sorted((e.RUNTIME_DIR/folder_name).glob(pattern)):
                         if path.is_file() and not path.is_symlink():add(path,folder_name+'/'+path.name)
                 for name in ('prices_revision.json','v42_spb_moscow_live.json','v42_moscow_spb_live.json'):

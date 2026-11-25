@@ -176,6 +176,26 @@ def route_packs(origin: str, destination: str):
 def _write_live(origin: str, destination: str, live: dict[str, Any]) -> None:
     _robust_json_write(_route_cfg(origin,destination)['live'], live)
 
+
+def route_packs_many(routes,include_imports=True):
+    """One bounded snapshot of a part of the customer book, without N+1 reads."""
+    from . import cloud_db,data_store,manual_prices,document_imports,price_library
+    routes=[route_pair(*route) for route in routes]
+    defaults={}
+    for o,d in routes:
+        defaults[manual_prices.path(o,d)]={'profiles':{}}
+        defaults[live_path_for(o,d)]={'profiles':{},'companies':{}}
+        if include_imports:defaults[document_imports.route_path(o,d)]={'profiles':{},'companies':{}}
+    with (cloud_db.read_transaction() if cloud_db.enabled() else STATE_LOCK):
+        data=data_store.read_json_many(defaults) if cloud_db.enabled() else {p:_read_json(p,v) for p,v in defaults.items()}
+        library=price_library.pack_many(routes) if include_imports else {}
+    out={}
+    for o,d in routes:
+        base={'profiles':{},'companies':{},'_manual':data[manual_prices.path(o,d)]}
+        imported=document_imports.pack(o,d,migrate=False,legacy=data[document_imports.route_path(o,d)],library=library[(o,d)]) if include_imports else {}
+        out[(o,d)]=(base,data[live_path_for(o,d)],imported)
+    return out
+
 def price_revision():
     return _read_json(RUNTIME_DIR/'prices_revision.json',{}).get('revision','0')
 

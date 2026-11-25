@@ -101,16 +101,16 @@ class RouteFile(unittest.TestCase):
         self.assertEqual(ws.max_row,len(e.COMMON_PROFILES)+5)
         for n,p in enumerate(e.COMMON_PROFILES,6):
             if p['id']=='min':self.assertEqual(ws.cell(n,4).value,600)
-            elif p['id']=='w100':self.assertEqual(ws.cell(n,4).value,3090)
+            elif p['id']=='w100':self.assertIsNone(ws.cell(n,4).value)
             else:self.assertIsNone(ws.cell(n,4).value)
         self.assertNotIn(99999,[c.value for row in ws for c in row])
         self.assertEqual(ws.freeze_panes,'D6');wb.close()
 
-    def test_unit_selection_and_minimum_currency_are_preserved(self):
+    def test_legacy_unit_query_does_not_invent_rate_and_minimum_stays_rubles(self):
         wb=load_workbook(io.BytesIO(self.download(view='per_kg').content));ws=wb.active
         for n,p in enumerate(e.COMMON_PROFILES,6):
             if p['id']=='w100':
-                self.assertEqual(ws.cell(n,4).value,30.9);self.assertEqual(ws.cell(n,3).value,'₽/кг')
+                self.assertIsNone(ws.cell(n,4).value);self.assertEqual(ws.cell(n,3).value,'₽/кг')
             if p['id']=='min':
                 self.assertEqual(ws.cell(n,4).value,600);self.assertEqual(ws.cell(n,3).value,'₽')
         wb.close()

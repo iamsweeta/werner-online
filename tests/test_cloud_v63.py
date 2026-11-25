@@ -277,5 +277,56 @@ class CloudStorage(unittest.TestCase):
         imp.commit(result['preview']['token'])
         self.assertEqual(self.e.quote('Werner',*self.route,'w100')['price'],1300)
 
+    def test_export_part_uses_bounded_queries_and_preserves_document_choices(self):
+        import psycopg
+        from app import price_library as lib,document_imports as imp,manual_prices
+        from tests.test_library_v53 import document
+        older=imp.commit(imp.preview(document(12),'older.csv','Werner',*self.route)['token'])
+        newer=imp.commit(imp.preview(document(15),'newer.csv','Werner',*self.route)['token'])
+        lib.select_document('Werner',*self.route,older['document_id'])
+        manual_prices.put('ДЛ',*self.route,'w100',18,'rub_per_kg')
+        routes=[self.route,*[('Москва',city) for city in ['Абакан','Архангельск','Астрахань','Барнаул','Белгород','Брянск','Владимир','Волгоград','Вологда','Воронеж','Иркутск','Казань','Калуга','Киров','Краснодар']]]
+        execute=psycopg.Cursor.execute;queries=[]
+        def delayed(cursor,query,*args,**kwargs):
+            queries.append(str(query));time.sleep(.02)
+            return execute(cursor,query,*args,**kwargs)
+        with patch.object(psycopg.Cursor,'execute',delayed):
+            started=time.monotonic();packs=self.e.route_packs_many(routes);elapsed=time.monotonic()-started
+        self.assertEqual(len(packs),16);self.assertLessEqual(len(queries),8,queries);self.assertLess(elapsed,2.5)
+        self.assertEqual(self.e.quote('Werner',*self.route,'w100',packs=packs[self.route])['published_rate_per_kg'],12)
+        self.assertEqual(self.e.quote('ДЛ',*self.route,'w100',packs=packs[self.route])['published_rate_per_kg'],18)
+        lib.disable_route('Werner',*self.route)
+        self.assertEqual(lib.pack_many([self.route])[self.route],lib.pack(*self.route,migrate=False))
+        lib.select_document('Werner',*self.route,None);lib.remove(newer['document_id'])
+        many=lib.pack_many([self.route])[self.route];single=lib.pack(*self.route,migrate=False)
+        self.assertEqual(many,single);self.assertTrue(many['companies']['Werner']['_disabled'])
+        print('BULK_PART_METRICS',json.dumps({'routes':16,'queries':len(queries),'seconds':round(elapsed,3),'simulated_query_latency_ms':20}))
+
+    def test_city_original_snapshot_and_backup_survive_empty_render_disk(self):
+        import hashlib,zipfile
+        from app import city_tariffs as city,v42_main as main,storage
+        from fastapi.testclient import TestClient
+        raw=b'controlled city source';name=hashlib.sha256(raw).hexdigest()+'.xlsx'
+        source=self.e.RUNTIME_DIR/'city/files'/name
+        def collected(company,place):
+            self.store.write_bytes(source,raw)
+            return {'rows':[{'weight':'до 5','volume':'до 0.1','pickup':123,'delivery':456}],
+                    'captured_at':'2026-01-01T00:00:00Z','source_file':name,'source_url':'https://wernerus.ru/clients/prices/','uploaded':False}
+        with patch.object(city,'collect',collected):
+            city.start('Werner','Москва');deadline=time.monotonic()+15
+            while city.status('Werner','Москва')['status']=='running' and time.monotonic()<deadline:time.sleep(.05)
+        self.assertEqual(city.status('Werner','Москва')['status'],'ready')
+        shutil.rmtree(self.e.RUNTIME_DIR);self.e.RUNTIME_DIR.mkdir()
+        client=TestClient(main.app);client.auth=('manager','test-password-63')
+        reply=client.get('/api/city-prices',params={'company':'Werner','city':'Москва'})
+        self.assertEqual(reply.json()['rows'][0]['pickup'],123)
+        reply=client.get('/api/city-prices/source',params={'company':'Werner','city':'Москва'})
+        self.assertEqual(reply.status_code,200,reply.text);self.assertEqual(reply.content,raw)
+        with zipfile.ZipFile(storage.backup()) as archive:
+            self.assertEqual(archive.read('city/files/'+name),raw)
+        code="from app.city_tariffs import status;import json;print(json.dumps(status('Werner','Москва')['rows']))"
+        child=subprocess.run([sys.executable,'-c',code],env={**os.environ,'TARIFF_DATA_DIR':str(self.directory/'city-cold')},capture_output=True,text=True,timeout=30)
+        self.assertEqual(child.returncode,0,child.stderr);self.assertEqual(json.loads(child.stdout)[0]['delivery'],456)
+
 
 if __name__=='__main__':unittest.main()

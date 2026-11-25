@@ -92,6 +92,37 @@ def pack(origin,destination,*,migrate=True):
           FROM prices p JOIN files f ON f.id=p.file WHERE p.origin=? AND p.destination=? ORDER BY f.rowid''',(origin,destination)).fetchall()
         choices=dict(conn.execute('SELECT company,file FROM route_documents WHERE origin=? AND destination=?',(origin,destination)))
         excluded={r[0] for r in conn.execute('SELECT company FROM excluded WHERE origin=? AND destination=?',(origin,destination))}
+    return _pack_rows(rows,choices,excluded)
+
+
+def pack_many(routes):
+    """Three queries per export part, not three queries for every route."""
+    routes=list(dict.fromkeys(e.route_pair(*route) for route in routes))
+    if not routes:return {}
+    if not cloud_db.enabled() and not (root()/'documents.sqlite3').exists():
+        return {route:{'profiles':{},'companies':{}} for route in routes}
+    origins=list(dict.fromkeys(o for o,d in routes));destinations=list(dict.fromkeys(d for o,d in routes))
+    params=origins+destinations
+    where='origin IN ('+','.join('?' for _ in origins)+') AND destination IN ('+','.join('?' for _ in destinations)+')'
+    with db() as conn:
+        rows=conn.execute('''SELECT f.id,f.rowid AS sequence,f.company,f.meta,f.active,p.profile,p.payload,p.origin,p.destination
+            FROM prices p JOIN files f ON f.id=p.file WHERE '''+where+' ORDER BY f.rowid',params).fetchall()
+        choices=conn.execute('SELECT origin,destination,company,file FROM route_documents WHERE '+where,params).fetchall()
+        exclusions=conn.execute('SELECT origin,destination,company FROM excluded WHERE '+where,params).fetchall()
+    grouped={route:[] for route in routes};chosen={route:{} for route in routes};excluded={route:set() for route in routes}
+    for row in rows:
+        route=(row['origin'],row['destination'])
+        if route in grouped:grouped[route].append(row)
+    for row in choices:
+        route=(row['origin'],row['destination'])
+        if route in chosen:chosen[route][row['company']]=row['file']
+    for row in exclusions:
+        route=(row['origin'],row['destination'])
+        if route in excluded:excluded[route].add(row['company'])
+    return {route:_pack_rows(grouped[route],chosen[route],excluded[route]) for route in routes}
+
+
+def _pack_rows(rows,choices,excluded):
     out={'profiles':{},'companies':{},'_known_source_files':[]};documents={}
     for row in rows:
         meta=json.loads(row['meta']);value=json.loads(row['payload'])

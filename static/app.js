@@ -11,7 +11,7 @@ const state = {
   options:null, comparison:null, matrix:null, busy:false, bulkActive:false,
   compareSeq:0, compareController:null, optionsSeq:0, optionsController:null,
   refreshingRoutes:new Set(), refreshedRoutes:new Set(),
-  companiesInitialized:false, refreshLocked:false, calculationCompanies:new Set(), hiddenGraphCompanies:new Set(), graphScope:'custom', graphUnitMode:'total', unitMode:'total', liveOnly:false, includeImports:true
+  companiesInitialized:false, refreshLocked:false, calculationCompanies:new Set(), hiddenGraphCompanies:new Set(), graphScope:'small', unitMode:'tariff', liveOnly:false, includeImports:true
 };
 
 function toast(message){ const n=$('toast'); n.textContent=message; n.classList.add('visible'); clearTimeout(window.__toast); window.__toast=setTimeout(()=>n.classList.remove('visible'),3600); }
@@ -52,21 +52,15 @@ function setRefreshRouteLock(locked, origin='', destination=''){
   if(btn){ btn.disabled=!!locked||state.bulkActive; btn.textContent=state.bulkActive?'Идёт общий сбор':locked?'Обновляю…':'Обновить онлайн';btn.title=locked?`Обновляется ${origin} → ${destination}`:'Получить новые цены с сайтов компаний'; }
 }
 function rateProfile(profile){return !profile?.is_minimum_profile && Number(profile?.weight_kg)>=100;}
-function activeUnit(profile){ return state.unitMode==='per_kg' && !profile?.is_minimum_profile ? '₽/кг' : '₽'; }
+function activeUnit(profile){ return rateProfile(profile)?'₽/кг':'₽'; }
 function exactViewValue(item, profile){
   if(item?.price_is_minimum)return null;
-  let value=item?.comparison_value;
-  if(state.unitMode==='per_kg' && !profile?.is_minimum_profile){
-    if(!numeric(value) || !(Number(profile?.weight_kg)>0))return null;
-    value=Number(value)/Number(profile.weight_kg);
-  }
-  return numeric(value)?Number(value):null;
+  const value=rateProfile(profile)?item?.published_rate_per_kg:item?.comparison_value;
+  return numeric(value)&&Number(value)>0?Number(value):null;
 }
 function updateUnitLabels(){
-  const note=$('unitModeNote');if(note)note.textContent=state.unitMode==='per_kg'?'₽/кг = стоимость отправки ÷ контрольный вес. Это расчётная величина, включая минимальную плату. МИН всегда в ₽.':'Показана стоимость всей отправки на контрольном весе. МИН — минимальная стоимость отправления по компании.';
-  for(const [key,label] of Object.entries({small:'0–50 кг',medium:'100–1500 кг',heavy:'1500–5000 кг'})){const option=$('graphScopeSelect')?.querySelector(`option[value=${key}]`);if(option)option.textContent=label;}
-  const ps=$('profileSelect'); const profiles=state.options?.profiles||[];
-  if(ps && profiles.length){ const selected=ps.value; ps.innerHTML=profiles.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.description)} · ${escapeHtml(p.is_minimum_profile?'Минимум':state.unitMode==='per_kg'?'Расчётная стоимость':'Стоимость отправки')} · ${escapeHtml(activeUnit(p))}</option>`).join(''); if(profiles.some(p=>p.id===selected)) ps.value=selected; }
+  const ps=$('profileSelect'),profiles=state.options?.profiles||[];
+  if(ps && profiles.length){const selected=ps.value;ps.innerHTML=profiles.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.description)} · ${escapeHtml(activeUnit(p))}</option>`).join('');if(profiles.some(p=>p.id===selected))ps.value=selected;}
 }
 function rerenderUnitMode(){ updateUnitLabels(); if(state.comparison) renderComparison(state.comparison); if(state.matrix){ renderMatrix(state.matrix); renderTariffGraph(state.matrix); } }
 
@@ -158,9 +152,9 @@ function graphSegments(points){
   return segments;
 }
 function updateGraphUnitLabels(){
-  const perKg=state.graphUnitMode==='per_kg';
-  $('graphDescription').textContent=perKg?'Расчётная стоимость за килограмм, ₽/кг':'Стоимость отправки, ₽';
-  $('graphExplainer').textContent='Нажмите на компанию в легенде, чтобы скрыть или вернуть линию. Нет точки — нет подтверждённой цены. '+(perKg?'₽/кг = стоимость отправки ÷ контрольный вес, с учётом минимальной платы. Это расчётная стоимость, а не отдельная ставка прайса.':'Каждая точка — стоимость всей отправки на указанном контрольном весе.');
+  const perKg=state.graphScope==='large';
+  $('graphDescription').textContent=perKg?'Ставка из прайса, ₽/кг':'Стоимость отправки, ₽';
+  $('graphExplainer').textContent='Нажмите на компанию в легенде, чтобы скрыть или вернуть линию. '+(perKg?'Показаны опубликованные ставки за кг. Сумма из калькулятора не подменяет ставку прайса.':'Каждая точка — цена всей отправки на указанном весе.');
 }
 function graphDimensions(host){
   const width=Math.max(200,Math.floor(host.clientWidth||Math.min(1000,window.innerWidth-56)));
@@ -173,19 +167,18 @@ function renderTariffGraph(data){
   const legend=$('graphLegend');
   if(!host || !legend) return;
   updateGraphUnitLabels();
-  const graphUnit=state.graphUnitMode==='per_kg'?'₽/кг':'₽';
-  const scope=state.graphScope||'custom';
-  $('heavyRangeControls').hidden=scope!=='custom';
+  const graphUnit=state.graphScope==='large'?'₽/кг':'₽';
+  const scope=state.graphScope||'small';
+  $('heavyRangeControls').hidden=false;
   let rows=(data?.profiles||[]).filter(r=>!r.profile?.is_minimum_profile);
-  const [minWeight,maxWeight]=scope==='custom'?weightWindow():(({small:[0,50],medium:[100,1500],heavy:[1500,5000]})[scope]||[0,20000]);
+  const [minWeight,maxWeight]=weightWindow();
   rows=rows.filter(r=>Number(r.profile?.weight_kg)>0&&Number(r.profile.weight_kg)>=minWeight&&Number(r.profile.weight_kg)<=maxWeight);
   const companies=(state.options?.companies||[]).filter(c=>state.calculationCompanies.has(c.id));
   if(!rows.length || !companies.length){ host.innerHTML='<div class="empty">Нет данных для выбранного масштаба графика.</div>'; legend.innerHTML=''; return; }
   const series=companies.map((company,idx)=>{
     const values=rows.map(row=>{
       const item=(row.items||[]).find(x=>x.company===company.id);
-      const v=item && !item.price_is_minimum && visiblePrice(item) ? item.comparison_value : null;
-      return numeric(v) ? Number(v)/(state.graphUnitMode==='per_kg'?Number(row.profile.weight_kg):1) : null;
+      return item && visiblePrice(item) ? exactViewValue(item,row.profile) : null;
     });
     return {company,...company,color:graphColor(idx),values,count:values.filter(numeric).length};
   });
@@ -272,7 +265,7 @@ function renderMatrix(data){
     const by=Object.fromEntries((row.items||[]).map(x=>[x.company,x]));
     const rowUnit=activeUnit(row.profile);
     const cells=companies.map(c=>{ const item=by[c.id]||{}; const hiddenByFreshness=!visiblePrice(item); let text=item.availability==='on_request'?'по запросу':hiddenByFreshness?(numeric(item.price)?'—':'нет данных'):(item.display_text||'нет данных'); let cls='empty-cell'; const v=hiddenByFreshness?null:exactViewValue(item,row.profile); if(numeric(v)){ text=fmt(v,rowUnit); cls='value-matrix'; } else if(!hiddenByFreshness&&item.price_is_minimum&&numeric(item.price)){ text=rowUnit==='₽/кг'?'— (от '+fmtMoney(item.price)+')':`от ${fmtMoney(item.price)}`; cls='lower-cell'; } if(!hiddenByFreshness&&!numeric(v)&&numeric(item.comparison_value)&&rowUnit==='₽/кг')text='нет ставки'; return `<td class="${cls} ${item.manual?'manual-cell':''}" title="${escapeHtml([statusLabel(item),item.captured_at?new Date(item.captured_at).toLocaleString('ru-RU'):'',cleanText(item.message||'')].filter(Boolean).join(' · '))}"><button type="button" class="cell-price" data-edit-price="${escapeHtml(c.id)}" data-price-profile="${escapeHtml(row.profile.id)}" aria-label="Изменить цену: ${escapeHtml(c.label)}, ${escapeHtml(row.profile.range_weight)}">${escapeHtml(text)}<span aria-hidden="true" class="edit-mark">✎</span></button>${item.manual?'<small class="manual-tag">вручную</small>':''}</td>`; }).join('');
-    return `<tr class="shipment-row"><td class="range-cell"><strong>${escapeHtml(row.profile.range_weight)}</strong></td><td class="type-cell">${escapeHtml(row.profile.is_minimum_profile?'Минимум':state.unitMode==='per_kg'?'Расчётная стоимость':'Стоимость отправки')}</td><td class="unit-cell">${escapeHtml(rowUnit)}</td>${cells}</tr>`;
+    return `<tr class="shipment-row"><td class="range-cell"><strong>${escapeHtml(row.profile.range_weight)}</strong></td><td class="type-cell">${escapeHtml(row.profile.is_minimum_profile?'Минимум':rateProfile(row.profile)?'Ставка за кг':'За отправку')}</td><td class="unit-cell">${escapeHtml(rowUnit)}</td>${cells}</tr>`;
   }).join('');
   renderMobileMatrix(companies);
 }
@@ -463,6 +456,7 @@ async function updateBulkPlan(){
   }catch(e){if(seq===bulkState.planSeq)$('bulkPlan').textContent=e.message;}
   finally{if(seq===bulkState.planSeq)bulkControls();}
 }
+function exportingStatus(job){return job.export_status==='running'?'Создаю Excel из сохранённых цен.':job.export_status==='ready'?'Excel из сохранённых цен готов.':job.export_status==='error'?'Не удалось создать Excel.':'Подготавливаю выгрузку.';}
 function renderBulk(job){
   bulkState.job=job;bulkControls();if(typeof renderCoverage==='function')renderCoverage(job);
   if(job.status==='idle'){
@@ -474,7 +468,7 @@ function renderBulk(job){
   const current=job.current?` Сейчас: ${job.current.origin} → ${job.current.destination}.`:'';
   const outcomes=job.outcomes||{};
   const exportText=job.export_outdated?' Данные изменились. Пересоберите Excel.':job.export_status==='running'?' Создаётся Excel…':job.export_status==='ready'?' Excel готов.':job.export_status==='error'?' Не удалось создать Excel. Можно повторить выгрузку.':'';
-  $('bulkStatus').textContent=`${job.mode==='saved'?'Сбор из текущих данных и прайсов':(labels[job.status]||job.status)}. Маршрутов: ${job.completed_routes}/${job.total_routes}. Проверок компаний: ${job.completed_checks}/${job.total_checks}. Полная сетка: ${outcomes.complete||0}; неполные: ${outcomes.partial||0}; ошибки: ${outcomes.failed||0}; без публичного тарифа: ${outcomes.unavailable||0}. ${outcomes.saved?'Обработано из текущих данных: '+outcomes.saved+'. ':''}${current}${exportText} ${job.message||''}`;
+  $('bulkStatus').textContent=job.mode==='saved'?`${exportingStatus(job)} ${job.message||''}`:`${job.mode==='saved'?'Сбор из текущих данных и прайсов':(labels[job.status]||job.status)}. Маршрутов: ${job.completed_routes}/${job.total_routes}. Проверок компаний: ${job.completed_checks}/${job.total_checks}. Полная сетка: ${outcomes.complete||0}; неполные: ${outcomes.partial||0}; ошибки: ${outcomes.failed||0}; без публичного тарифа: ${outcomes.unavailable||0}. ${outcomes.saved?'Обработано из текущих данных: '+outcomes.saved+'. ':''}${current}${exportText} ${job.message||''}`;
   $('bulkProgress').hidden=false;$('bulkProgress').value=job.percent||0;
   const download=$('bulkDownload');download.hidden=!job.download_url;
   if(job.download_url){download.href=job.download_url;download.textContent=job.total_routes>400?'Скачать Excel-файлы в ZIP':'Скачать большую таблицу';}
@@ -492,7 +486,7 @@ async function monitorBulk(id){
       catch(e){if(seq!==bulkState.monitorSeq)return;if(++errors>=5)throw e;$('bulkStatus').textContent='Связь с приложением прервана. Повторяю запрос состояния…';await new Promise(r=>setTimeout(r,3000));continue;}
       if(seq!==bulkState.monitorSeq)return;
       renderBulk(job);
-      if(job.completed_checks!==revision){revision=job.completed_checks;await compare();}
+      if(job.completed_checks!==revision){revision=job.completed_checks;if(state.workspace==='route')await compare();}
       if(!['queued','running','pausing'].includes(job.status)&&job.export_status!=='running')break;
       await new Promise(r=>setTimeout(r,2500));
     }
@@ -796,13 +790,8 @@ async function init(){
   const retry=$('connectionRetry');if(retry)retry.disabled=true;
   try{
     if(typeof updateThemeButton==='function')updateThemeButton();
-    try{
-      state.graphUnitMode=localStorage.getItem('tariff-graph-unit-v61')==='per_kg'?'per_kg':'total';
-      state.unitMode=localStorage.getItem('tariff-unit-mode-v50')==='per_kg'?'per_kg':'total';
-    }catch{}
-    $('graphUnitSelect').value=state.graphUnitMode;updateGraphUnitLabels();
+    state.graphScope='small';state.unitMode='tariff';configureGraphRange();
     state.liveOnly=false;state.includeImports=true;
-    if($('unitModeSelect'))$('unitModeSelect').value=state.unitMode;
     if($('liveModeSelect'))$('liveModeSelect').value='all';
     updateUnitLabels();
     let route={origin:'Санкт-Петербург',destination:'Москва'};
@@ -837,9 +826,10 @@ async function changeRoute(origin,destination){
 }
 if($('swapRouteButton')) $('swapRouteButton').addEventListener('click',()=>changeRoute($('destinationSelect').value,$('originSelect').value));
 $('originSelect').addEventListener('change',()=>changeRoute($('originSelect').value,$('destinationSelect').value));
-$('destinationSelect').addEventListener('change',()=>changeRoute($('originSelect').value,$('destinationSelect').value)); $('profileSelect').addEventListener('change',()=>{ const p=(state.options?.profiles||[]).find(x=>x.id===$('profileSelect').value); if(state.graphScope!=='custom' && p && !p.is_minimum_profile){ state.graphScope=Number(p.weight_kg||0)<=50?'small':Number(p.weight_kg||0)<=1500?'medium':Number(p.weight_kg||0)<=5000?'heavy':'custom'; $('graphScopeSelect').value=state.graphScope; } compare(); });
-$('graphUnitSelect').addEventListener('change',()=>{state.graphUnitMode=$('graphUnitSelect').value==='per_kg'?'per_kg':'total';localStorage.setItem('tariff-graph-unit-v61',state.graphUnitMode);updateGraphUnitLabels();if(state.matrix)renderTariffGraph(state.matrix);});
-$('graphScopeSelect').addEventListener('change',()=>{ state.graphScope=$('graphScopeSelect').value; if(state.matrix) renderTariffGraph(state.matrix); }); if($('unitModeSelect')) $('unitModeSelect').addEventListener('change',()=>{ state.unitMode=$('unitModeSelect').value==='per_kg'?'per_kg':'total'; localStorage.setItem('tariff-unit-mode-v50',state.unitMode); rerenderUnitMode(); }); if($('liveModeSelect')) $('liveModeSelect').addEventListener('change',()=>{ state.liveOnly=$('liveModeSelect').value!=='all'; state.includeImports=$('liveModeSelect').value!=='live'; localStorage.setItem('tariff-source-mode-v450',$('liveModeSelect').value); if(state.comparison) renderComparison(state.comparison); if(state.matrix){renderMatrix(state.matrix);renderTariffGraph(state.matrix);} }); $('compareButton').addEventListener('click',compare);
+$('destinationSelect').addEventListener('change',()=>changeRoute($('originSelect').value,$('destinationSelect').value));
+$('profileSelect').addEventListener('change',()=>{const p=state.options?.profiles?.find(x=>x.id===$('profileSelect').value);state.graphScope=rateProfile(p)?'large':'small';configureGraphRange();compare();});
+$('graphScopeSelect').addEventListener('change',()=>{state.graphScope=$('graphScopeSelect').value;configureGraphRange();if(state.matrix)renderTariffGraph(state.matrix);});
+ if($('liveModeSelect')) $('liveModeSelect').addEventListener('change',()=>{ state.liveOnly=$('liveModeSelect').value!=='all'; state.includeImports=$('liveModeSelect').value!=='live'; localStorage.setItem('tariff-source-mode-v450',$('liveModeSelect').value); if(state.comparison) renderComparison(state.comparison); if(state.matrix){renderMatrix(state.matrix);renderTariffGraph(state.matrix);} }); $('compareButton').addEventListener('click',compare);
 $('selectAllCompaniesButton').addEventListener('click',()=>setAllCompanies(true)); $('clearCompaniesButton').addEventListener('click',()=>setAllCompanies(false));
 $('retryFailedButton').addEventListener('click',()=>{const failed=(state.comparison?.items||[]).filter(r=>['failed','partial'].includes(r.refresh_status)&&state.calculationCompanies.has(r.company)).map(r=>r.company);if(failed.length)refreshRouteSources(true,failed);});
 $('diagnosticsButton').addEventListener('click',()=>{window.location.href='/api/diagnostics/download?'+new URLSearchParams({origin:$('originSelect').value,destination:$('destinationSelect').value,profile:$('profileSelect').value});});
@@ -853,9 +843,16 @@ $('settingsDialog').addEventListener('click',e=>{if(e.target===$('settingsDialog
 setInterval(()=>{if(!document.hidden&&!state.refreshingRoutes.size)resumeRefresh().catch(()=>{});},60000);
 // Explicit, server-persisted cell edits. Drafts never alter calculated prices.
 const editState={cell:null,busy:false};
-const GRAPH_WEIGHTS=[0,1,3,5,10,15,20,35,40,50,100,200,250,300,400,500,600,700,750,800,1000,1200,1500,2000,2500,3000,5000,10000,20000];
+const GRAPH_WEIGHTS={small:[0,1,3,5,10,15,20,35,40,50],large:[100,200,250,300,400,500,600,700,750,800,1000,1200,1500,2000,2500,3000,5000,10000,20000]};
+function configureGraphRange(){
+  const weights=GRAPH_WEIGHTS[state.graphScope]||GRAPH_WEIGHTS.small;
+  $('graphScopeSelect').value=state.graphScope;
+  for(const id of ['heavyRangeFrom','heavyRangeTo']){$(id).max=weights.length-1;$(id).value=id==='heavyRangeFrom'?0:weights.length-1;}
+  weightWindow();updateGraphUnitLabels();
+}
 function weightWindow(){
-  const values=[GRAPH_WEIGHTS[Number($('heavyRangeFrom').value)],GRAPH_WEIGHTS[Number($('heavyRangeTo').value)]];
+  const weights=GRAPH_WEIGHTS[state.graphScope]||GRAPH_WEIGHTS.small;
+  const values=[weights[Number($('heavyRangeFrom').value)],weights[Number($('heavyRangeTo').value)]];
   $('heavyRangeLabel').textContent=values.map(x=>x.toLocaleString('ru-RU')).join('–')+' кг';
   ['heavyRangeFrom','heavyRangeTo'].forEach((id,i)=>$(id).setAttribute('aria-valuetext',values[i]+' кг'));
   return values;
@@ -864,7 +861,7 @@ function weightWindow(){
   if(Number($('heavyRangeFrom').value)>Number($('heavyRangeTo').value))$(id==='heavyRangeFrom'?'heavyRangeTo':'heavyRangeFrom').value=$(id).value;
   weightWindow();if(state.matrix)renderTariffGraph(state.matrix);
 }));
-function manualBusy(value){editState.busy=value;['manualPriceSave','manualPriceDelete','manualPriceCancel','manualPriceClose','manualPriceValue','manualPriceUnit'].forEach(id=>$(id).disabled=value);}
+function manualBusy(value){editState.busy=value;['manualPriceSave','manualPriceDelete','manualPriceCancel','manualPriceClose','manualPriceValue'].forEach(id=>$(id).disabled=value);}
 function openManualPrice(company,pid){
   const row=state.matrix?.profiles?.find(r=>r.profile.id===pid),profile=row?.profile||state.options?.profiles?.find(p=>p.id===pid);
   if(!profile)return;
@@ -873,15 +870,15 @@ function openManualPrice(company,pid){
   const rate=Number(profile.weight_kg)>=100&&!profile.is_minimum_profile;
   $('manualPriceContext').textContent=`${company} · ${editState.cell.origin} → ${editState.cell.destination} · ${profile.range_weight}`;
   $('manualPriceUnit').querySelector('[value=rub_per_kg]').disabled=!rate;
-  const unit=item.manual?item.manual_unit:rate?'rub_per_kg':'rub';$('manualPriceUnit').value=unit;
-  const value=item.manual?item.manual_value:unit==='rub_per_kg'?item.published_rate_per_kg:item.comparison_value;
+  const unit=rate?'rub_per_kg':'rub';$('manualPriceUnit').value=unit;
+  const value=exactViewValue(item,profile);
   $('manualPriceValue').value=numeric(value)?String(value).replace('.',','):'';
   $('manualPriceDelete').hidden=!item.manual;$('manualPriceMessage').textContent='';
   manualBusy(false);manualUnitHelp();$('manualPriceDialog').showModal();$('manualPriceValue').focus();$('manualPriceValue').select();
 }
 function manualUnitHelp(){
   const p=state.options?.profiles?.find(p=>p.id===editState.cell?.profile);
-  $('manualPriceUnitHelp').textContent=$('manualPriceUnit').value==='rub_per_kg'?`Ставка за кг. Сумма отправки будет рассчитана на контрольный вес ${p?.weight_kg} кг.`:Number(p?.weight_kg)>=100?'Сумма за всю отправку. В большой таблице столбец ₽/кг останется пустым: ставку можно заполнить выбором единицы ₽/кг.':'Сумма за всю отправку в этом диапазоне, независимо от режима отображения таблицы.';
+  $('manualPriceUnitHelp').textContent=rateProfile(p)?'Введите опубликованную ставку в ₽/кг.':'Введите стоимость всей отправки в рублях.';
 }
 $('manualPriceUnit').addEventListener('change',manualUnitHelp);
 document.addEventListener('click',event=>{const button=event.target.closest('[data-edit-price]');if(button)openManualPrice(button.dataset.editPrice,button.dataset.priceProfile);});

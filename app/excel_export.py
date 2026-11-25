@@ -22,6 +22,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.cell.cell import MergedCell
 from openpyxl.workbook.views import BookView
 from openpyxl.workbook.properties import CalcProperties
+from openpyxl.workbook.defined_name import DefinedName
 
 from . import v42_engine as e
 from .tariff_model import tariff_value, is_rate_profile
@@ -123,11 +124,12 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                 c=item['company']
                 values[(route,c,p['id'])]=_value(item,p,live_only,include_imports) if c in selected else None
                 if c not in selected:continue
+                verified_now=bool(item.get('collected_online') if collection_info else item.get('online'))
                 if _allowed(item,live_only,include_imports) and tariff_value(item,p) is not None:
-                    counts['manual' if item.get('manual') else 'document' if item.get('uploaded') else 'online' if item.get('collected_online') or item.get('online') else 'saved']+=1
+                    counts['manual' if item.get('manual') else 'document' if item.get('uploaded') else 'online' if verified_now else 'saved']+=1
                 else:counts['missing']+=1
                 allowed=_allowed(item,live_only,include_imports)
-                status=('Введено вручную' if item.get('manual') else 'Проверено при сборе' if collection_info and item.get('collected_online') else 'Файл пользователя' if item.get('uploaded') else 'LIVE' if item.get('online')
+                status=('Введено вручную' if item.get('manual') else 'Проверено при сборе' if collection_info and verified_now else 'Файл пользователя' if item.get('uploaded') else 'LIVE' if not collection_info and item.get('online')
                         else 'LAST GOOD' if item.get('price') is not None else 'Нет данных')
                 if collection_info and item.get('availability')=='on_request':status='По запросу'
                 if item.get('bulk_status')=='pending':status='Не проверено'
@@ -146,6 +148,12 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                         audit_groups[key][4]=None
                 else:append_audit(record)
         for record in audit_groups.values():append_audit(record)
+    # The route catalogue keeps the customer's order. Open the chart on a route
+    # with actual prices, rather than a blank first city when the report is partial.
+    graph_route=routes[0]
+    if collection_info:
+        graph_route=max(routes,key=lambda route:sum(values.get((route,c,p['id'])) is not None for c in selected for p in e.COMMON_PROFILES))
+    graph_row=routes.index(graph_route)+2
     body_font=Font(name='Arial',size=10)
     body_alignment=Alignment(vertical='center')
     for ws in wb:
@@ -170,9 +178,9 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
         for col,value in enumerate([r-1,o,d,f'{o} → {d}',r],start=1):
             glue.cell(r,col,value)
         directions.cell(r,2,r-1);_text(directions,r,3,o);_text(directions,r,4,d)
-        _text(directions,r,5,'Общий онлайн-сбор' if collection_info else 'Выбранный' if r==2 else 'Сохранённый')
+        _text(directions,r,5,('Сохранённые данные' if collection_info.get('mode')=='saved' else 'Общий онлайн-сбор') if collection_info else 'Выбранный' if r==2 else 'Сохранённый')
     graph=wb['Графики'];work=wb['рабочий']
-    _text(graph,16,2,origin);_text(graph,16,6,destination)
+    _text(graph,16,2,graph_route[0]);_text(graph,16,6,graph_route[1])
     _text(graph,14,2,None);_text(graph,15,2,None)
     _text(graph,18,3,None);graph.column_dimensions['D'].hidden=True
     _text(graph,54,2,None)
@@ -192,7 +200,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             ('Числовых ячеек из прежних сохранённых цен',counts['saved']),
             ('Числовых ячеек, введённых вручную',counts['manual']),
             ('Ячеек без точного значения',counts['missing']),
-            ('Завершение','Все запланированные проверки выполнены' if collection_info['status']=='done' else 'Обновление остановлено: выгружен весь выбранный список маршрутов с доступными сохранёнными ценами'),
+            ('Завершение','Сохранённые данные выгружены. Сетевые запросы не выполнялись.' if collection_info.get('mode')=='saved' else 'Все запланированные проверки выполнены' if collection_info['status']=='done' else 'Обновление остановлено: выгружен весь выбранный список маршрутов с доступными сохранёнными ценами'),
             ('Обновление','Запустите новый общий сбор в приложении, затем скачайте Excel'),
             ('Время цен','Цены проверялись последовательно. Дата каждого источника указана в «Источники». Это не одновременный снимок всех сайтов.'),
             ('Источники','Выбранный пользователем документ имеет приоритет для его строк. В автоматическом режиме: онлайн-цена, затем документ, затем последнее сохранённое значение. Даты и источники сохранены.' if collection_info.get('include_imports') else 'Онлайн-ответы; при неудачном обновлении — последнее сохранённое онлайн-значение с исходной датой. Файлы пользователя исключены.'),
@@ -211,9 +219,13 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
         report.freeze_panes='B2'
     work['C1']="='Графики'!B16&\" → \"&'Графики'!F16"
     work['G1']=f'=IF(COUNTIF(\'склейка\'!D2:D{n},C1)=0,"",MATCH(C1,\'склейка\'!D2:D{n},0)+1)'
-    cache={'рабочий':{'C1':f'{origin} → {destination}','G1':2},'Графики':{}}
-    for cell,col in [('B16','C'),('F16','D')]:
-        dv=DataValidation(type='list',formula1=f"'Направления'!${col}$2:${col}${n}")
+    cache={'рабочий':{'C1':f'{graph_route[0]} → {graph_route[1]}','G1':graph_row},'Графики':{}}
+    # Excel forbids direct cross-sheet ranges in list validation. Use workbook
+    # names; openpyxl can read invalid direct references without warning.
+    graph.data_validations.dataValidation=[]
+    for cell,col,name in [('B16','C','TariffOrigins'),('F16','D','TariffDestinations')]:
+        wb.defined_names.add(DefinedName(name,attr_text=f"'Направления'!${col}$2:${col}${n}"))
+        dv=DataValidation(type='list',formula1=name,allow_blank=True)
         graph.add_data_validation(dv);dv.add(graph[cell])
     for idx,title in enumerate(GRAPH_SHEETS):
         r=19+idx;wr=4+idx;company=mapping.get(title)
@@ -226,7 +238,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             ref=f"INDEX('{title}'!{letter}$1:{letter}${n},$G$1)"
             work.cell(wr,col,f'=IF($B{wr}=FALSE,"",IF($G$1="","",IF(ISNUMBER({ref}),{ref},"")))')
             graph.cell(r,col+1,f'=IF(ISNUMBER(\'рабочий\'!{letter}{wr}),\'рабочий\'!{letter}{wr},"")')
-            cached=wb[title].cell(2,col).value if company in selected else None
+            cached=wb[title].cell(graph_row,col).value if company in selected else None
             cache['рабочий'][f'{letter}{wr}']=cached
             cache['Графики'][f'{get_column_letter(col+1)}{r}']=cached
         for col in range(35,65):_text(graph,r,col,None)
@@ -312,18 +324,46 @@ def _export_bytes(*args,audit_stream=None,**kwargs):
                 with target.open(entry,'w') as audit_target:audit_stream.write_sheet(raw,audit_target)
                 continue
             if entry.filename in cache:
-                root=ET.fromstring(raw)
+                # Keep the serializer's namespaces intact when filling caches.
+                from lxml import etree as xml
+                root=xml.fromstring(raw)
                 for cell in root.iter(ns+'c'):
                     address=cell.get('r')
                     if address not in cache[entry.filename] or cell.find(ns+'f') is None:continue
                     value=cache[entry.filename][address]
                     v=cell.find(ns+'v')
-                    if v is None:v=ET.SubElement(cell,ns+'v')
+                    if v is None:v=xml.SubElement(cell,ns+'v')
                     if isinstance(value,bool):cell.set('t','b');v.text='1' if value else '0'
                     elif isinstance(value,(int,float)):
                         cell.attrib.pop('t',None);v.text=str(value)
                     else:cell.set('t','str');v.text=str(value or '')
-                raw=ET.tostring(root,encoding='utf-8',xml_declaration=True)
+                raw=xml.tostring(root,encoding='utf-8',xml_declaration=True)
             target.writestr(entry,raw)
     wb.close()
-    return result.getvalue()
+    content=result.getvalue()
+    validate_xlsx(content)
+    return content
+
+
+def validate_xlsx(content):
+    """Validate the deliverable before publishing a ready download link."""
+    from lxml import etree
+    import posixpath
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        if archive.testzip():raise ValueError('Повреждён ZIP-контейнер Excel')
+        names=set(archive.namelist())
+        for name in names:
+            if not name.endswith(('.xml','.rels')):continue
+            root=etree.fromstring(archive.read(name))
+            if name.endswith('.rels'):
+                parent=posixpath.dirname(posixpath.dirname(name))
+                for rel in root:
+                    if rel.get('TargetMode')=='External':continue
+                    target=rel.get('Target','')
+                    target=target.lstrip('/') if target.startswith('/') else posixpath.normpath(posixpath.join(parent,target))
+                    if target not in names:raise ValueError('Excel ссылается на отсутствующий элемент: '+target)
+            if name.startswith('xl/worksheets/'):
+                ns={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+                for dv in root.findall('.//m:dataValidation',ns):
+                    if dv.get('type')=='list' and '!' in (dv.findtext('m:formula1','',ns)):
+                        raise ValueError('Недопустимая межлистовая ссылка списка Excel')

@@ -1,15 +1,17 @@
-// Three client workflows: the full reference table, one route, and price files.
+// Four workspaces share one library and the last confirmed prices.
 const wsEl=id=>document.getElementById(id);
 const documentState={job:null,busy:false,file:null,files:[],resolutions:{},seq:0};
 function setWorkspace(name,{focus=false,refresh=true}={}){
-  if(!['bulk','route','documents'].includes(name))name='route';
+  if(!['bulk','route','city','documents'].includes(name))name='route';
   state.workspace=name;localStorage.setItem('tariff-workspace-v48',name);
-  const panels={bulk:'bulkPanel',route:'routeWorkspace',documents:'documentsPanel'};
+  const panels={city:'cityPanel',bulk:'bulkPanel',route:'routeWorkspace',documents:'documentsPanel'};
   Object.entries(panels).forEach(([key,id])=>wsEl(id).hidden=key!==name);
   document.querySelectorAll('[data-workspace]').forEach(btn=>{const on=btn.dataset.workspace===name;btn.classList.toggle('active',on);btn.setAttribute('aria-selected',String(on));btn.tabIndex=on?0:-1;});
-  const labels={bulk:['Большая таблица','Обновление тарифов в формате заказчика'],route:['Один маршрут','Сравнение компаний и отдельный Excel'],documents:['Прайс-листы','Документы для заполнения недостающих цен']};
+  const labels={city:['Отправка по городу','Забор и доставка от адреса'],bulk:['Большая таблица','Обновление тарифов в формате заказчика'],route:['Один маршрут','Сравнение компаний и отдельный Excel'],documents:['Прайс-листы','Документы для заполнения недостающих цен']};
   wsEl('workspaceTitle').textContent=labels[name][0];wsEl('workspaceSubtitle').textContent=labels[name][1];
   if(focus)wsEl('workspaceTitle').focus({preventScroll:true});
+  if(name==='city'&&typeof initCity==='function')initCity();
+  if(name!=='city'&&typeof stopCityMonitor==='function')stopCityMonitor();
   if(name==='documents'){refreshDocuments();refreshStorageInfo();}
   if(name==='bulk'){refreshBulkAfterDocuments();loadBulkHistory();}
   if(name==='route'&&state.options&&refresh){compare();}
@@ -140,6 +142,13 @@ async function commitPriceDocument(){
 }
 function renderCoverage(job){
   const rows=job.coverage||[];wsEl('bulkCoverage').hidden=!rows.length;
+  wsEl('bulkFillSummary').hidden=!rows.length;
+  if(rows.length){
+    const filled=rows.reduce((n,r)=>n+Number(r.online||0)+Number(r.saved||0)+Number(r.document||0)+Number(r.manual||0),0),missing=rows.reduce((n,r)=>n+Number(r.missing||0),0),total=filled+missing;
+    wsEl('bulkFillTitle').textContent=`Заполнено ${total?(100*filled/total).toFixed(1):0}% · ${filled.toLocaleString('ru-RU')} из ${total.toLocaleString('ru-RU')} тарифных ячеек`;
+    wsEl('bulkFillText').textContent=missing?'Пустые ячейки останутся пустыми в Excel. Обновите онлайн или добавьте прайс-листы нужных компаний.':'Все ячейки выбранной весовой сетки заполнены. Источники и даты указаны в Excel.';
+    wsEl('bulkFillSummary').classList.toggle('incomplete',missing>0);
+  }
   wsEl('bulkCoverageRows').innerHTML=rows.map(r=>`<tr><td><strong>${escapeHtml(r.company)}</strong></td><td>${Number(r.online).toLocaleString('ru-RU')}</td><td>${Number(r.saved||0).toLocaleString('ru-RU')}</td><td>${Number(r.document).toLocaleString('ru-RU')}</td><td>${Number(r.manual||0).toLocaleString('ru-RU')}</td><td class="${r.missing?'coverage-missing':''}">${Number(r.missing).toLocaleString('ru-RU')}</td><td>${r.missing?`<button class="text-button" data-add-price-company="${escapeHtml(r.company)}" type="button">Добавить прайс</button>`:'Заполнено'}</td></tr>`).join('');
   wsEl('bulkCoverageRows').querySelectorAll('[data-add-price-company]').forEach(button=>button.addEventListener('click',()=>{
     if(!documentState.busy){resetDocumentPreview();wsEl('documentCompany').value=button.dataset.addPriceCompany;documentGuide();}

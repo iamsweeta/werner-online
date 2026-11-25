@@ -9,7 +9,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));async function until(fn){for(le
  let extractions=0,uploads=0,commits=0,selections=0,applied=false;const errors=[];w.addEventListener('error',e=>errors.push(e.message));
  const id='b'.repeat(32),profiles=[{id:'w100',label:'до 100 кг',range_weight:'до 100 кг',description:'100 кг',weight_kg:100}];
  const files=[{id,company:'ДЛ',original_filename:'Прайс из Москвы.pdf',source_file:id+'.pdf',extension:'.pdf',uploaded_at:'2026-09-01T00:00:00Z',route_count:1,values_count:1}];
- const item=()=>({company:'ДЛ',company_label:'ДЛ',price:applied?3210:null,comparison_value:applied?3210:null,uploaded:applied,document_selected:applied,online:false,status:applied?'ok':'document_unavailable'});
+ const item=()=>({company:'ДЛ',company_label:'ДЛ',price:applied?3210:null,comparison_value:applied?3210:null,published_rate_per_kg:applied?32.1:null,uploaded:applied,document_selected:applied,online:false,status:applied?'ok':'document_unavailable'});
  w.fetch=async(url,request={})=>{
   const u=new URL(url,w.location.href),p=u.pathname;let data;
   if(p==='/api/options')data={origins:['Москва'],destinations:['Казань'],selected_origin:'Москва',selected_destination:'Казань',companies:[{id:'ДЛ',label:'ДЛ'},{id:'Werner',label:'Werner'}],profiles,integrations:[]};
@@ -40,7 +40,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));async function until(fn){for(le
  assert.equal(extractions,1);assert.equal(uploads,0);assert.equal(commits,0);assert.equal($('importApplyButton').disabled,true);
  $('importConfirmed').checked=true;$('importConfirmed').dispatchEvent(new w.Event('change'));$('importApplyButton').click();
  await until(()=>commits===1&&!$('importCompany').disabled);
- assert.match($('importApplyFeedback').textContent,/применён/);assert.match($('mobileMatrixBody').textContent,/3\s210 ₽/);
+ assert.match($('importApplyFeedback').textContent,/применён/);assert.match($('mobileMatrixBody').textContent,/32,1 ₽\/кг/);
  $('mobileAllCompanies').click();assert.equal($('mobileAllCompanies').getAttribute('aria-pressed'),'true');
  $('mobileAllCompanies').click();assert.equal($('mobileAllCompanies').getAttribute('aria-pressed'),'false');
  $('importDoneButton').click();$('importButton').click();await until(()=>$('importPreviewButton').textContent==='Применить сохранённые цены');

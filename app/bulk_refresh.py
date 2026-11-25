@@ -29,7 +29,7 @@ ACTIVE={'queued','running','pausing'}
 WEIGHTS=[p['id'] for p in e.COMMON_PROFILES if not p.get('is_minimum_profile')]
 PART_SIZE=200
 SINGLE_WORKBOOK_LIMIT=400
-EXPORT_SCHEMA=62
+EXPORT_SCHEMA=64
 
 
 def now():return datetime.now().astimezone().isoformat(timespec='seconds')
@@ -175,6 +175,7 @@ class BulkManager:
             job.update(export_status='error',message='Файл Excel не найден. Сохранённые цены доступны; нажмите «Создать Excel».')
         job.pop('config');job.pop('export_file')
         total=sum(counts.values());done=counts.get('done',0)
+        if config.get('mode')=='saved':outcomes={'saved':done*len(config['companies'])}
         job.update({'job_id':ident,'scope':config['scope'],'companies':config['companies'],
                     'coverage':config.get('coverage') if job['export_status']=='ready' and not outdated else None,
                     'mode':config.get('mode','online'),'include_imports':config.get('include_imports',True),
@@ -248,6 +249,15 @@ class BulkManager:
             with self.db() as db:
                 db.execute("UPDATE jobs SET status=CASE WHEN status='pausing' THEN status ELSE 'running' END WHERE id=?",(ident,))
             config=json.loads(self._job(ident)['config']);companies=config['companies']
+            failures={};blocked={}
+            if config.get('mode')=='saved':
+                # There are no network checks to checkpoint in this mode.
+                # The exporter reads all saved inputs in a small number of batches.
+                with self.db() as db:
+                    db.execute("UPDATE routes SET state='done' WHERE job=?",(ident,))
+                    db.execute("UPDATE jobs SET status='done',message='Создаю Excel из сохранённых цен. Запросов к сайтам нет.',updated_at=? WHERE id=?",(now(),ident))
+                self.prepare_export(ident)
+                return
             while True:
                 if self._job(ident)['status']=='pausing':
                     with self.db() as db:
@@ -262,12 +272,24 @@ class BulkManager:
                     db.execute("UPDATE routes SET state='running' WHERE job=? AND idx=?",(ident,idx))
                     db.execute('UPDATE jobs SET message=?,updated_at=? WHERE id=?',(f'{o} → {d}',now(),ident))
                 selected=[c for c in companies if c not in completed]
+                # Three consecutive network/access failures do not justify
+                # repeating the same blocked request for another 127 cities.
+                # Route-unpublished/parse errors never trip this circuit.
+                for company in list(selected):
+                    if company in blocked:
+                        self._save_result(ident,idx,o,d,{'company':company,'ok':False,'message':blocked[company],
+                            'error_info':{'code':'source_paused'}})
+                        selected.remove(company)
                 if selected:
                     seen=set();callback_lock=threading.Lock()
                     def progress(result):
                         with callback_lock:
                             if result['company'] in selected and result['company'] not in seen:
                                 self._save_result(ident,idx,o,d,result);seen.add(result['company'])
+                                c=result['company'];code=(result.get('error_info') or {}).get('code')
+                                failures[c]=failures.get(c,0)+1 if not result.get('ok') and code in {'access','timeout','tls','dns','certificate','rate_limit'} else 0
+                                if failures[c]>=3:
+                                    blocked[c]='Источник приостановлен в этом сборе после трёх сетевых ошибок. Сохранённые цены оставлены. Повторите неудачные проверки позже. '+str(result.get('message',''))[:500]
                     if config.get('mode')=='saved':
                         results=[]
                         for company in selected:
@@ -298,14 +320,16 @@ class BulkManager:
             with self.db() as db:
                 db.execute("UPDATE jobs SET status='error',export_status='idle',message=?,updated_at=? WHERE id=?",(str(exc)[:1500],now(),ident))
 
-    def _route_rows(self,ident,idx,o,d,imports=None,*,current=False):
-        with self.db() as db:
-            stored={r['company']:json.loads(zlib.decompress(r['payload'])) for r in db.execute('SELECT company,payload FROM results WHERE job=? AND idx=?',(ident,idx))}
+    def _route_rows(self,ident,idx,o,d,imports=None,*,current=False,packs=None,stored=None):
+        if stored is None:
+            with self.db() as db:
+                stored={r['company']:json.loads(zlib.decompress(r['payload'])) for r in db.execute('SELECT company,payload FROM results WHERE job=? AND idx=?',(ident,idx))}
         by={c:{i['profile_id']:i for i in row['items']} for c,row in stored.items()}
         if current:
             from . import cloud_db
-            with (cloud_db.read_transaction() if cloud_db.enabled() else e.STATE_LOCK):
-                packs=(e._base_pack(o,d),e._live_pack(o,d),imports or {})
+            if packs is None:
+                with (cloud_db.read_transaction() if cloud_db.enabled() else e.STATE_LOCK):
+                    packs=(e._base_pack(o,d),e._live_pack(o,d),imports or {})
             output=[]
             for p in e.COMMON_PROFILES:
                 items=[]
@@ -389,10 +413,21 @@ class BulkManager:
                 from .document_imports import pack as imported_pack
                 from . import cloud_db,price_library
                 if info['include_imports']:price_library.migrate_legacy()
-                with (cloud_db.read_transaction() if cloud_db.enabled() else e.STATE_LOCK):
-                    documents={route:imported_pack(*route,migrate=False) for route in index} if info['include_imports'] else {}
+                # Bound RAM on small Render instances, even for a fully filled book.
+                remaining=iter(index);snapshots={};stored={}
                 def matrix_for(o,d):
-                    rows=self._route_rows(ident,index[(o,d)],o,d,documents.get((o,d)),current=True)
+                    nonlocal snapshots,stored
+                    if (o,d) not in snapshots:
+                        from itertools import islice
+                        batch=list(islice(remaining,16))
+                        snapshots=e.route_packs_many(batch,include_imports=info['include_imports']);stored={}
+                        if info['mode']!='saved':
+                            with self.db() as db:
+                                proofs=db.execute('SELECT idx,company,payload FROM results WHERE job=? AND idx>=? AND idx<=?',(ident,index[batch[0]],index[batch[-1]])).fetchall()
+                            for proof in proofs:stored.setdefault(proof['idx'],{})[proof['company']]=json.loads(zlib.decompress(proof['payload']))
+                    packs=snapshots[(o,d)]
+                    rows=self._route_rows(ident,index[(o,d)],o,d,packs[2] if info['include_imports'] else None,
+                        current=True,packs=packs,stored=stored.get(index[(o,d)],{}))
                     for row in rows:
                         if row['profile']['id']=='min':continue
                         for item in row['items']:
@@ -430,7 +465,11 @@ class BulkManager:
                 config['export_price_revision']=price_revision
                 config['export_schema']=EXPORT_SCHEMA
                 config['coverage']=list(coverage.values())
-                db.execute("UPDATE jobs SET export_status='ready',export_file=?,config=?,message='Excel готов. Даты проверки указаны в файле.' WHERE id=?",(str(output.relative_to(self.directory)),json.dumps(config,ensure_ascii=False),ident))
+                filled=sum(r[k] for r in coverage.values() for k in ('online','saved','document','manual'))
+                missing=sum(r['missing'] for r in coverage.values())
+                message=f'Excel готов. Заполнено {filled} из {filled+missing} тарифных ячеек (без МИН).'
+                if missing:message+=' Пустые ячейки требуют онлайн-обновления или прайс-листов.'
+                db.execute("UPDATE jobs SET export_status='ready',export_file=?,config=?,message=? WHERE id=?",(str(output.relative_to(self.directory)),json.dumps(config,ensure_ascii=False),message,ident))
         except Exception as exc:
             with self.db() as db:
                 db.execute("UPDATE jobs SET export_status='error',message=? WHERE id=?",('Ошибка Excel: '+str(exc)[:1500],ident))

@@ -18,8 +18,8 @@ def allowed(name):
     if str(p)!=name or p.is_absolute() or '..' in p.parts or '\\' in name or ':' in name:return False
     if name in {'imports/revision.json','imports/documents.sqlite3','bulk/jobs.sqlite3',
                 'prices_revision.json','v42_moscow_spb_live.json','v42_spb_moscow_live.json'}:return True
-    return ((len(p.parts)==3 and p.parts[:2] in {('imports','files'),('imports','routes')})
-            or (len(p.parts)==2 and p.parts[0] in {'manual','routes','downloads','collect_jobs'}))
+    return ((len(p.parts)==3 and p.parts[:2] in {('imports','files'),('imports','routes'),('city','files')})
+            or (len(p.parts)==2 and p.parts[0] in {'manual','routes','downloads','collect_jobs','city'}))
 
 
 def restore(archive_path, target):

@@ -52,7 +52,7 @@ class ReuseDocument(unittest.TestCase):
             r=self.client.get(endpoint,params={'origin':ROUTE[1],'destination':ROUTE[0],'companies':'Werner'})
             self.assertEqual(r.status_code,200)
             wb=load_workbook(io.BytesIO(r.content),data_only=True)
-            expected=1300 if sheet=='Маршрут' else 13
+            expected=13  # Both exports use the published rate for the heavy grid.
             self.assertTrue(any(expected in row for row in wb[sheet].values));wb.close()
         code="import json;from app import v42_engine as e,price_library as l;print(json.dumps([e.quote('Werner','Уфа','Казань','w100')['price'],l.list_files()[0]['route_count']]))"
         child=subprocess.run([sys.executable,'-c',code],cwd=ROOT,env={**os.environ,'TARIFF_DATA_DIR':str(self.folder)},capture_output=True,text=True,check=True)

@@ -6,7 +6,9 @@ import threading
 import time
 
 _ACTIVE=ContextVar('bulk_document_cache',default=None)
-TTL=300
+# A downloaded document is immutable evidence for this run, with its own time.
+# Never download the same complete workbook again for each destination.
+TTL=6*60*60
 MAX_BYTES=64*1024*1024
 
 
