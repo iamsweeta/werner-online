@@ -75,11 +75,17 @@ def _vozovoz_generate_reply(payload, transport):
 
 
 def vozovoz_generate(dep,arr):
+    from . import document_cache
+    # The official form allows an origin without a destination (all destinations).
+    selected=None if document_cache.active() else arr
+    return document_cache.once(('voz-generator',dep,selected),lambda:_vozovoz_generate_uncached(dep,selected))
+
+def _vozovoz_generate_uncached(dep,arr):
     """Same public request as the site's 'Сформировать' button, no demo key."""
     errors=[]
     for transport in ('curl-cffi-tls12','requests'):
         try:
-            reply=_vozovoz_generate_reply({'from':[dep],'to':[arr],'orgId':''},transport)
+            reply=_vozovoz_generate_reply({'from':[dep],'to':[arr] if arr else [],'orgId':''},transport)
         except ValueError:
             raise
         except Exception as exc:
@@ -105,27 +111,33 @@ def vozovoz_generate(dep,arr):
 
 
 def collect(company,origin,destination):
-    if company=='Werner':
-        page='https://wernerus.ru/clients/prices/'
+    if company=='ПЭК':
+        raw,meta=fetch(company,origin,destination,'https://pecom.ru/upload/tarifi/vse_goroda.xlsx','XLSX','https://pecom.ru/')
+        from .legacy import DOWNLOAD_DIR
+        from .pek import parse_route
+        values,parsed=parse_route(DOWNLOAD_DIR/meta['source_file'],origin,destination)
+    elif company in {'Werner','Главтрасса'}:
+        domain='wernerus.ru' if company=='Werner' else 'glavtrassa.ru'
+        page=f'https://{domain}/clients/prices/'
         dep={'Москва':'35','Санкт-Петербург':'36'}.get(origin)
         # This is a public, undated document endpoint (service 46, origin ID),
         # not a price snapshot. Fetch it even if the HTML catalogue is down.
         direct_error=None
         if dep:
             try:
-                url=f'https://wernerus.ru/prices/46_from_{dep}_RUB.xlsx'
+                url=f'https://{domain}/prices/46_from_{dep}_RUB.xlsx'
                 raw,meta=fetch(company,origin,destination,url,'XLSX',referer=page,prefer_ranges=True)
-                values,parsed=parse_document(raw,'price.xlsx',company,origin,destination)
             except (ValueError,RuntimeError,OSError) as exc:direct_error=str(exc)
+            else:values,parsed=parse_document(raw,'price.xlsx',company,origin,destination)
         if not dep or direct_error:
             raw,_=fetch(company,origin,destination,page,'HTML')
             links=set()
             for a in BeautifulSoup(raw,'lxml').select('a[href]'):
                 url=urljoin(page,a['href']);parts=urlsplit(url)
-                if parts.hostname not in {'wernerus.ru','www.wernerus.ru'} or parts.scheme!='https':continue
+                if parts.hostname not in {domain,'www.'+domain} or parts.scheme!='https':continue
                 if not re.search(r'\.xlsx?(?:$)',parts.path,re.I):continue
                 if (dep and re.search(r'_from_'+dep+r'_RUB\.xlsx?$',parts.path,re.I)) or normalize_city(a.get_text(' ',strip=True))==origin:links.add(url)
-            if len(links)!=1:raise ValueError('Werner: не найдена единственная текущая ссылка XLS/XLSX для города отправления. Загрузите скачанный прайс вручную.')
+            if len(links)!=1:raise ValueError(company+': не найдена единственная текущая ссылка XLS/XLSX для города отправления. Загрузите скачанный прайс вручную.')
             url=links.pop();ext=urlsplit(url).path.rsplit('.',1)[-1].lower()
             raw,meta=fetch(company,origin,destination,url,ext.upper(),referer=page,prefer_ranges=True)
             values,parsed=parse_document(raw,'price.'+ext,company,origin,destination)
@@ -134,7 +146,11 @@ def collect(company,origin,destination):
         raw,meta=fetch(company,origin,destination,url,'PDF',referer='https://www.dellin.ru/documents/')
         values,parsed=parse_document(raw,'price.pdf',company,origin,destination)
     elif company=='Возовоз':
-        urls=vozovoz_generate(*vozovoz_city_ids(origin,destination));matches=[];errors=[]
+        from . import document_cache
+        # The all-destination file can contain rows outside the selector's own
+        # terminals. Validate the destination against that file, not this list.
+        dep,arr=vozovoz_city_ids(origin,origin if document_cache.active() else destination)
+        urls=vozovoz_generate(dep,None if document_cache.active() else arr);matches=[];errors=[]
         for url in urls:
             ext=urlsplit(url).path.rsplit('.',1)[-1].lower()
             try:
@@ -152,7 +168,7 @@ def collect(company,origin,destination):
         if errors:meta['additional_document_errors']=errors
     else:raise ValueError('Нет такого адаптера документов')
     _check_current_document(parsed)
-    return values,{**meta,**parsed,'source_type':'Официальный '+('PDF ДЛ' if company=='ДЛ' else 'Excel Werner' if company=='Werner' else 'Excel Возовоза · обычная перевозка')}
+    return values,{**meta,**parsed,'source_type':'Официальный '+('PDF ДЛ' if company=='ДЛ' else 'Excel '+company if company in {'Werner','Главтрасса','ПЭК'} else 'Excel Возовоза · обычная перевозка')}
 
 
 def _check_current_document(parsed):

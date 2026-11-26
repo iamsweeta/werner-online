@@ -40,3 +40,50 @@ def put(key,raw,meta):
         while cache['rows'] and cache['bytes']+len(raw)>MAX_BYTES:
             first=next(iter(cache['rows']));cache['bytes']-=len(cache['rows'].pop(first)[1])
         cache['rows'][key]=(time.monotonic(),raw,deepcopy(meta));cache['bytes']+=len(raw)
+
+
+def active():return _ACTIVE.get() is not None
+
+def once(key,fn):
+    """One source operation per run, including failure. No cross-run price cache."""
+    cache=_ACTIVE.get()
+    if cache is None:return fn()
+    with cache['lock']:
+        locks=cache.setdefault('operation_locks',{});lock=locks.setdefault(key,threading.RLock())
+    with lock:
+        rows=cache.setdefault('operations',{})
+        if key not in rows:
+            try:rows[key]=(True,fn())
+            except Exception as exc:rows[key]=(False,(type(exc),str(exc)))
+        ok,value=rows[key]
+        if ok:return value
+        raise value[0](value[1])
+
+
+def parsing_cache(company,origin):
+    cache=_ACTIVE.get()
+    if cache is None:return None
+    # At most one origin's decoded workbook per carrier. A new origin evicts
+    # the old parser objects, while byte downloads remain bounded separately.
+    with cache['lock']:
+        rows=cache.setdefault('parsers',{})
+        if company not in rows or rows[company][0]!=origin:rows[company]=(origin,{})
+        return rows[company][1]
+
+
+def spend(company,seconds):
+    cache=_ACTIVE.get()
+    if cache is None:return
+    with cache['lock']:
+        costs=cache.setdefault('costs',{});costs[company]=costs.get(company,0)+seconds
+
+
+def check_budget(company):
+    import os
+    # These carriers need a separate calculator call for each weight/route.
+    # Reading additional rows of an already downloaded all-city workbook/PDF
+    # must never consume this network budget and truncate the remaining cities.
+    if company not in {'Байкал Сервис','Пролайн'}:return
+    cache=_ACTIVE.get()
+    if cache is not None and cache.setdefault('costs',{}).get(company,0)>float(os.environ.get('BULK_SOURCE_SECONDS','180')):
+        raise RuntimeError('Лимит времени источника в этом сборе исчерпан. Уже полученные цены сохранены. Примените прайс-лист или повторите неудачные проверки.')

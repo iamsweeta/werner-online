@@ -53,6 +53,33 @@ class CloudStorage(unittest.TestCase):
         preview=imp.preview(self.csv,'monthly.csv','Werner',*self.route)
         return preview,imp.commit(preview['token'])
 
+    def test_city_original_prices_and_atomic_carrier_update_survive_cold_start(self):
+        from app import city_imports as ci,city_tariffs as city,price_library as lib
+        raw=(';'.join(ci.HEADER)+'\nWerner;Москва;0;50;321;432;0.2;Тест\nWerner;Казань;0;50;654;765;0.2;Тест\n').encode()
+        p=ci.start('Werner','Москва',raw=raw,filename='cities.csv');ci._WORKERS[p['token']].join(20)
+        self.assertEqual(ci.status(p['token'])['status'],'ready')
+        # Simulated interruption before city persistence: neither prices nor the
+        # file index may be acknowledged as committed in PostgreSQL.
+        real=self.e._robust_json_write
+        def fail(path,value):
+            if path==city.path('Werner','Москва'):raise RuntimeError('test interruption')
+            return real(path,value)
+        with patch.object(self.e,'_robust_json_write',side_effect=fail):
+            with self.assertRaises(RuntimeError):ci.commit(p['token'],True)
+        self.assertEqual(lib.list_files(),[])
+        saved=ci.commit(p['token'],True)
+        p2=ci.start('Werner','Казань',document_id=saved['id']);ci._WORKERS[p2['token']].join(20);ci.commit(p2['token'],True)
+        with self.e.company_update_session('КИТ',*self.route):
+            aid=self.e.begin_live_attempt('КИТ',*self.route)
+            self.e.save_live_update('КИТ',*self.route,{'w100':{'kind':'exact','price':1700,'rate_per_kg':17}},{},aid)
+            self.e.finish_live_attempt('КИТ',*self.route,aid,rows=1)
+        shutil.rmtree(self.e.RUNTIME_DIR);self.e.RUNTIME_DIR.mkdir()
+        self.assertEqual(self.e.quote('КИТ',*self.route,'w100')['published_rate_per_kg'],17)
+        self.assertEqual(city.comparison('Москва',companies=['Werner'],profile='w001')['comparison']['items'][0]['price'],321)
+        self.assertEqual(city.comparison('Казань',companies=['Werner'],profile='w001')['comparison']['items'][0]['price'],654)
+        meta,source=lib.original(saved['id']);self.assertEqual(self.store.read_bytes(source),raw)
+        self.assertEqual(len(lib.list_files()),1)
+
     def test_prices_original_and_excel_survive_empty_runtime_and_new_process(self):
         from app import manual_prices as manual,document_imports as imp,storage
         from app.bulk_refresh import BulkManager

@@ -75,7 +75,7 @@ def parse_interval_workbook(raw,company,origin,destination):
         'calculation_basis':'Фиксированные суммы повторяются внутри исходного интервала. Ставка руб/кг сохраняется отдельно; сумма = max(вес × ставка, указанный минимум). Контрольный вес — верхняя граница строки сравнения. Без объёмных тарифов и допуслуг.'}
 
 
-def parse_werner(raw,origin,destination):
+def parse_werner(raw,origin,destination,company="Werner"):
     """Verified native 3 fixed + 7 weight + 6 volume columns; fail on redesign."""
     from .tariff_documents import workbook_rows, dated
     from .online_tariffs import norm, number, values_from_tiers
@@ -83,7 +83,8 @@ def parse_werner(raw,origin,destination):
     for title,rows in workbook_rows(raw):
         header=' '.join(str(v or '') for r in rows[:25] for v in r)
         if not re.search(r'перевозка сборных грузов из\s+(?:города\s+)?'+city_pattern(origin)+r'(?=\s|$)',header,re.I):continue
-        if not re.search(r'wernerus\.ru|вернер',header,re.I):continue
+        identity=r'wernerus\.ru|вернер' if company=='Werner' else r'glavtrassa\.ru|главтрасса'
+        if not re.search(identity,header,re.I):continue
         fixed_group=next((i for i,r in enumerate(rows[:25]) if 'фиксированные тарифы' in norm(' '.join(str(x or '') for x in r))),None)
         if fixed_group is None:continue
         # Merged cells may add blank columns; locate actual weight labels.
@@ -113,9 +114,9 @@ def parse_werner(raw,origin,destination):
                 kg=[(3000,math.inf),(2000,2999),(1000,1999),(500,999),(200,499),(100,199),(41,99)]
                 vals=values_from_tiers([(lo,hi,v) for (lo,hi),v in zip(kg,rates)],fixed=[(0,5,fixed[0]),(6,20,fixed[1]),(21,40,fixed[2])])
                 for value in vals.values():value['source_row']=f'{title}!{rno}'
-                matches.append((vals,{'parser':'Werner · исходный XLS/XLSX','source_row':f'{title}!{rno}',
+                matches.append((vals,{'parser':company+' · исходный XLS/XLSX','source_row':f'{title}!{rno}',
                     'document_date':dated(header),'route_verified':True,
-                    'calculation_basis':'Werner: фиксированные тарифы до 5/20/40 кг при ограничениях объёма из прайса; далее опубликованные руб/кг. Цены без НДС, если так указано в оригинале. Допуслуги не включены.'}))
+                    'calculation_basis':company+': фиксированные тарифы до 5/20/40 кг при ограничениях объёма из прайса; далее опубликованные руб/кг. Цены без НДС, если так указано в оригинале. Допуслуги не включены.'}))
             break
     if len(matches)!=1:raise ValueError('Werner: не найдена единственная строка маршрута в исходном макете 3 фиксированных + 7 весовых колонок. Используйте шаблон диапазонов при другом формате.')
     return matches[0]

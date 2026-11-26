@@ -21,7 +21,7 @@ from .v42_collectors import collect_selected, LOG_PATH
 from .cities import city_names, main_cities, MAIN_ORIGINS
 from .tariff_model import tariff_value, tariff_unit, is_rate_profile
 
-VERSION="64.0"
+VERSION="65.0"
 PORT=8423
 STATIC_DIR=BASE_DIR/"static"
 SETTINGS_PATH=RUNTIME_DIR/"settings.json"
@@ -178,23 +178,24 @@ def city_refresh(body:CityRequest):
 
 
 @app.get('/api/city-prices/source')
-def city_source(company:str,city:str):
+def city_source(company:str,city:str,document:bool=False):
     from .city_tariffs import status
     from . import v42_engine as engine
     import re
     try:data=status(company,city)
     except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+    if document:data=data.get('document') or data
     filename=data.get('source_file','')
     if data.get('uploaded'):
         from .price_library import original
         try:meta,file=original(data.get('document_id'))
         except ValueError as exc:raise HTTPException(404,str(exc)) from exc
     else:
-        if not re.fullmatch(r'[a-f0-9]{64}\.(xlsx|xls|pdf|zip)',filename):raise HTTPException(404,'Исходный файл не сохранён')
+        if not re.fullmatch(r'[a-f0-9]{64}\.(xlsx|xls|pdf|zip|html|json)',filename):raise HTTPException(404,'Исходный файл не сохранён')
         file=engine.RUNTIME_DIR/'city'/'files'/filename
     file=data_store.materialize(file) if data_store.managed(file) else file
     if not file.is_file():raise HTTPException(404,'Исходный файл не найден')
-    return FileResponse(file,filename='city_price'+file.suffix)
+    return FileResponse(file,filename='city_price'+file.suffix,media_type='application/octet-stream')
 
 
 @app.post('/api/import/preview')
@@ -652,7 +653,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
         content=export_bytes(origin,destination,_companies(companies),live_only=live_only,
                              include_imports=include_imports,all_loaded=all_loaded)
         return Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition":"attachment; filename=tariffs_v640_customer.xlsx"})
+                        headers={"Content-Disposition":"attachment; filename=tariffs_v650_customer.xlsx"})
     origin,destination=_validate_route(origin,destination); selected=_companies(companies)
     packs=route_packs(origin,destination)
     if not include_imports:packs=(packs[0],packs[1],{})
@@ -714,7 +715,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
             cell.alignment=Alignment(wrap_text=True,vertical='center')
         audit.row_dimensions[1].height=42;audit.auto_filter.ref=audit.dimensions
     ws.freeze_panes="D6"; out=BytesIO(); wb.save(out)
-    disposition='attachment; filename=tariffs_v640_matrix.xlsx'
+    disposition='attachment; filename=tariffs_v650_matrix.xlsx'
     if layout=='route':
         from urllib.parse import quote as urlquote
         stamp=datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
@@ -797,3 +798,81 @@ def import_job_retry(job_id:str):
 def documents_retry(token:str):
     from .price_library import retry_preview
     return _bulk_call(retry_preview,token)
+
+@app.get('/api/city/view')
+def city_view(city:str,service:str='pickup',profile:str='w100',companies:str|None=None):
+    from .city_tariffs import comparison
+    try:return comparison(city,service,_companies(companies),profile)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
+class CityBatchRequest(BaseModel):
+    city:str
+    companies:list[str]=[]
+
+@app.post('/api/city/refresh',status_code=202)
+def city_batch_refresh(body:CityBatchRequest):
+    from .city_tariffs import start_all
+    if BULK.active():raise HTTPException(409,'Сначала приостановите общий сбор')
+    try:return start_all(body.city,body.companies or COMPANIES)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
+@app.post('/api/city/stop')
+def city_batch_stop(body:CityBatchRequest):
+    from .city_tariffs import stop_all
+    return stop_all(body.city)
+
+class CityManualRequest(BaseModel):
+    city:str
+    company:str
+    service:str
+    profile:str
+    value:str|float|int|None=None
+
+@app.post('/api/city/manual-price')
+def city_manual_save(body:CityManualRequest):
+    from .city_tariffs import save_manual
+    try:return save_manual(body.city,body.company,body.service,body.profile,body.value)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
+@app.delete('/api/city/manual-price')
+def city_manual_remove(body:CityManualRequest):
+    from .city_tariffs import save_manual
+    try:return save_manual(body.city,body.company,body.service,body.profile,remove=True)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
+@app.get('/api/city/import/template')
+def city_import_template(company:str,city:str):
+    from .city_imports import template
+    try:raw=template(company,city)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+    return Response(raw,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="city_tariffs_template.xlsx"'})
+
+@app.post('/api/city/import/preview',status_code=202)
+async def city_import_preview(company:str=Form(...),city:str=Form(...),document_id:str|None=Form(None),file:UploadFile|None=File(None)):
+    from .city_imports import start
+    raw=await file.read(20*1024*1024+1) if file else None
+    try:return start(company,city,raw=raw,filename=file.filename if file else None,document_id=document_id)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
+@app.get('/api/city/import/{token}')
+def city_import_status(token:str):
+    from .city_imports import status
+    try:return status(token)
+    except ValueError as exc:raise HTTPException(404,str(exc)) from exc
+
+class CityConfirmRequest(BaseModel):
+    confirmed:bool=False
+
+@app.post('/api/city/import/{token}/apply')
+def city_import_apply(token:str,body:CityConfirmRequest):
+    from .city_imports import commit
+    try:return commit(token,body.confirmed)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
+@app.get('/api/city/export')
+def city_export(city:str,service:str='pickup',companies:str|None=None):
+    from .city_tariffs import comparison
+    from .city_export import export_bytes
+    try:raw=export_bytes(comparison(city,service,_companies(companies)))
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+    return Response(raw,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="city_tariffs.xlsx"'})

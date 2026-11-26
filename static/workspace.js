@@ -3,9 +3,12 @@ const wsEl=id=>document.getElementById(id);
 const documentState={job:null,busy:false,file:null,files:[],resolutions:{},seq:0};
 function setWorkspace(name,{focus=false,refresh=true}={}){
   if(!['bulk','route','city','documents'].includes(name))name='route';
+  const previous=state.workspace;
+  if(previous!==name){state.compareController?.abort();state.compareSeq++;}
   state.workspace=name;localStorage.setItem('tariff-workspace-v48',name);
   const panels={city:'cityPanel',bulk:'bulkPanel',route:'routeWorkspace',documents:'documentsPanel'};
   Object.entries(panels).forEach(([key,id])=>wsEl(id).hidden=key!==name);
+  if(name==='route'||name==='city'){wsEl(name==='city'?'cityPanel':'routeWorkspace').appendChild(wsEl('comparisonWorkspace'));configureComparisonContext(name);}
   document.querySelectorAll('[data-workspace]').forEach(btn=>{const on=btn.dataset.workspace===name;btn.classList.toggle('active',on);btn.setAttribute('aria-selected',String(on));btn.tabIndex=on?0:-1;});
   const labels={city:['Отправка по городу','Забор и доставка от адреса'],bulk:['Большая таблица','Обновление тарифов в формате заказчика'],route:['Один маршрут','Сравнение компаний и отдельный Excel'],documents:['Прайс-листы','Документы для заполнения недостающих цен']};
   wsEl('workspaceTitle').textContent=labels[name][0];wsEl('workspaceSubtitle').textContent=labels[name][1];
@@ -173,7 +176,7 @@ async function refreshDocuments(){
     if(seq!==documentState.listSeq)return;
     wsEl('documentCountBadge').textContent=files.length?`(${files.length})`:'';
     if(!files.length){wsEl('documentsList').innerHTML='<p class="empty">Пока нет прайс-листов. Добавьте первый документ выше.</p>';return;}
-    wsEl('documentsList').innerHTML=files.map(f=>`<article class="document-item"><span class="document-icon">${escapeHtml((f.extension||'').slice(1).toUpperCase())}</span><div><h3>${escapeHtml(f.original_filename)}</h3><p>${escapeHtml(f.company)} · ${Number(f.route_count)} маршрутов · ${Number(f.values_count)} цен${f.ocr?' · OCR':''}</p><small>Дата тарифов: ${escapeHtml(f.document_date||'не определена')} · загружен ${escapeHtml(new Date(f.uploaded_at).toLocaleString('ru-RU'))}</small></div><div class="file-actions"><a href="/api/import-file/${encodeURIComponent(f.source_file)}" target="_blank" rel="noopener">Оригинал</a><button class="text-button" type="button" data-document-routes="${escapeHtml(f.id)}">Выбрать маршрут из файла</button><button class="text-button" type="button" data-disable-document="${escapeHtml(f.id)}">Отключить</button></div><div class="document-route-picker" hidden></div></article>`).join('');
+    wsEl('documentsList').innerHTML=files.map(f=>`<article class="document-item"><span class="document-icon">${escapeHtml((f.extension||'').slice(1).toUpperCase())}</span><div><h3>${escapeHtml(f.original_filename)}</h3><p>${escapeHtml(f.company)} · ${f.service==='city'?'городской прайс':Number(f.route_count)+' маршрутов'} · ${Number(f.values_count)} цен${f.ocr?' · OCR':''}</p><small>Дата тарифов: ${escapeHtml(f.document_date||'не определена')} · загружен ${escapeHtml(new Date(f.uploaded_at).toLocaleString('ru-RU'))}</small></div><div class="file-actions"><a href="/api/import-file/${encodeURIComponent(f.source_file)}" target="_blank" rel="noopener">Оригинал</a>${f.service==='city'?'<button class="text-button" type="button" data-open-workspace="city">Открыть городские тарифы</button>':`<button class="text-button" type="button" data-document-routes="${escapeHtml(f.id)}">Выбрать маршрут из файла</button>`}<button class="text-button" type="button" data-disable-document="${escapeHtml(f.id)}">Отключить</button></div><div class="document-route-picker" hidden></div></article>`).join('');
     wsEl('documentsList').querySelectorAll('[data-document-routes]').forEach(btn=>btn.addEventListener('click',()=>openDocumentRoutes(btn)));
     wsEl('documentsList').querySelectorAll('[data-disable-document]').forEach(btn=>btn.addEventListener('click',async()=>{
       btn.disabled=true;
@@ -195,7 +198,7 @@ document.querySelectorAll('[data-workspace]').forEach(btn=>{
     const next=tabs[(tabs.indexOf(btn)+(['ArrowLeft','ArrowUp'].includes(event.key)?-1:1)+tabs.length)%tabs.length];next.click();next.focus();
   });
 });
-document.querySelector('[data-open-workspace]').addEventListener('click',e=>{e.preventDefault();setWorkspace('route');});
+document.addEventListener('click',e=>{const button=e.target.closest('[data-open-workspace]');if(button){e.preventDefault();setWorkspace(button.dataset.openWorkspace||'route');}});
 wsEl('bulkDocumentsButton').addEventListener('click',()=>setWorkspace('documents',{focus:true}));
 wsEl('documentsExportButton').addEventListener('click',()=>setWorkspace('bulk',{focus:true}));
 wsEl('documentFile').addEventListener('change',()=>selectDocuments(wsEl('documentFile').files));

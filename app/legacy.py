@@ -263,10 +263,9 @@ def load_results() -> dict[str, Any]:
         _RESULTS_MEMORY_STAMP = stamp
         _RESULTS_MEMORY_DATA = data
         return data
-    # Деловые Линии доступны сразу из резервного снимка официального PDF Москвы.
-    # Это не заменяет онлайн-обновление, но не оставляет интерфейс пустым при первом запуске.
-    snapshot = build_dellin_bootstrap_results()
-    return snapshot if snapshot else empty_results()
+    # A fresh installation has no prices. Old bundled examples must never
+    # bootstrap a new customer's live source registry.
+    return empty_results()
 
 
 def slugify(value: str, limit: int = 80) -> str:
@@ -1074,7 +1073,7 @@ def collect_sources(selected_companies: list[str] | None = None, selected_blocks
     selected_blocks = selected_blocks or []
     selected_source_ids = selected_source_ids or []
 
-    # Bootstrap contains the bundled official Dellin snapshot on a fresh install.
+    # Keep only actual runtime collection records; fresh installs start empty.
     previous = load_results()
     results = empty_results()
     results["collected_at"] = now_iso()

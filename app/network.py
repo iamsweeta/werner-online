@@ -159,21 +159,23 @@ def _cffi_download(url, headers, seconds):
         return Download(bytes(data), response.url, "curl-cffi-tls12", response.headers.get("Content-Type", ""), response.status_code)
 
 
-def _curl_download(url, headers, seconds):
+def _curl_download(url, headers, seconds, *, tls12=False, body=None):
     with tempfile.TemporaryDirectory(prefix="tariff_http_") as td:
         dest = Path(td) / "response.bin"
-        cmd = ["curl.exe" if os.name == "nt" else "curl", "--location", "--silent", "--show-error", "--globoff",
+        cmd = ["curl.exe" if os.name == "nt" else "curl", "--location", "--silent", "--show-error", "--globoff", "--compressed",
                "--connect-timeout", str(min(8, seconds)), "--max-time", str(seconds), "--max-filesize", str(MAX_BYTES),
-               "--ipv4", "--http1.1", "--tlsv1.2", "--tls-max", "1.2", "--proto", "=http,https", "--proto-redir", "=https",
+               "--proto", "=http,https", "--proto-redir", "=https",
                "--output", str(dest), "--write-out", "%{http_code}\n%{url_effective}\n%{content_type}"]
+        if tls12:cmd += ["--http1.1", "--tlsv1.2", "--tls-max", "1.2"]
+        if body is not None:cmd += ["--data-binary", "@-"]
         for name, value in headers.items():
             cmd += ["--header", f"{name}: {value}"]
         cmd.append(url)
-        proc = subprocess.run(cmd, capture_output=True, timeout=seconds + 1, check=False)
+        proc = subprocess.run(cmd, capture_output=True, input=body, timeout=seconds + 1, check=False)
         if proc.returncode:
             raise DownloadError(decode_console(proc.stderr)[-1000:])
         meta = proc.stdout.decode("utf-8", "replace").split("\n", 2)
-        return Download(dest.read_bytes(), meta[1], "curl-tls12", meta[2] if len(meta)>2 else "", int(meta[0]))
+        return Download(dest.read_bytes(), meta[1], "curl-tls12" if tls12 else "curl", meta[2] if len(meta)>2 else "", int(meta[0]))
 
 
 def download(url: str, *, referer=None, expected="", timeout=50, preferred_transport="") -> Download:
@@ -182,10 +184,11 @@ def download(url: str, *, referer=None, expected="", timeout=50, preferred_trans
     headers = {"User-Agent": USER_AGENT, "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.6", "Referer": referer or url}
     deadline = time.monotonic() + timeout
     errors = []
-    attempts = [("requests", lambda s: _requests_download(url, headers, s)),
-                ("requests-tls12", lambda s: _requests_download(url, headers, s, tls12=True)),
-                ("curl-cffi-tls12", lambda s: _cffi_download(url, headers, s)),
-                ("curl-tls12", lambda s: _curl_download(url, headers, s))]
+    # curl has an enforceable process deadline, including DNS resolution.
+    # requests' connect timeout does not bound getaddrinfo on every platform.
+    attempts = [("curl", lambda s: _curl_download(url, headers, s)),
+                ("curl-tls12", lambda s: _curl_download(url, headers, s, tls12=True)),
+                ("curl-cffi-tls12", lambda s: _cffi_download(url, headers, s))]
     if preferred_transport:
         attempts.sort(key=lambda attempt: attempt[0] != preferred_transport)
     for label, fetch in attempts:
@@ -193,7 +196,7 @@ def download(url: str, *, referer=None, expected="", timeout=50, preferred_trans
         if remaining < 1:
             break
         try:
-            result = validate_reply(fetch(min(16, remaining)), expected)
+            result = validate_reply(fetch(min(25, remaining)), expected)
             start_host = (urlsplit(url).hostname or "").removeprefix("www.")
             end_host = (urlsplit(result.url).hostname or "").removeprefix("www.")
             if end_host != start_host and not end_host.endswith("." + start_host):
@@ -208,6 +211,18 @@ def download(url: str, *, referer=None, expected="", timeout=50, preferred_trans
             errors.append(f"{label}: {type(exc).__name__}: {str(exc)[:1400]}")
     raise DownloadError("; ".join(errors) or "Истекло время загрузки источника")
 
+
+
+def post_form(url, fields, *, referer=None, timeout=25, json_body=False, expected='JSON'):
+    """Public read-only form submissions with a hard DNS/HTTP deadline."""
+    from urllib.parse import urlencode
+    headers={'User-Agent':USER_AGENT,'Referer':referer or url,
+             'Content-Type':'application/json' if json_body else 'application/x-www-form-urlencoded'}
+    body=(json.dumps(fields,ensure_ascii=False) if json_body else urlencode(fields)).encode()
+    result=validate_reply(_curl_download(url,headers,timeout,body=body),expected)
+    if urlsplit(result.url).hostname!=urlsplit(url).hostname or urlsplit(result.url).scheme!='https':
+        raise RejectedResponse('Форма перенаправлена на посторонний источник')
+    return result
 
 def _range_piece(url, start, end, etag, seconds):
     from curl_cffi import requests as cr, CurlOpt, CurlSslVersion, CurlHttpVersion
@@ -232,7 +247,7 @@ def download_ranges(url, *, expected='XLSX', timeout=90, block_size=8000):
     """
     from concurrent.futures import ThreadPoolExecutor
     deadline=time.monotonic()+timeout
-    block=max(1024,min(14000,int(block_size)))
+    block=max(1024,min(1024*1024,int(block_size)))
     host=(urlsplit(url).hostname or '').removeprefix('www.')
     if urlsplit(url).scheme!='https':raise ValueError('Для загрузки частями требуется HTTPS')
     def piece(start,end,etag=None,total=None):
@@ -268,6 +283,8 @@ def explain_error(error):
     code, summary, hint = "source", "Не удалось получить прайс", "Откройте официальный источник и повторите загрузку этой компании."
     if 'нет опубликованного тарифа для выбранного маршрута:' in low:
         code,summary,hint='route_unpublished','В источнике нет прайса этого маршрута','Выберите другое направление или проверьте возможность перевозки у компании. Цена другого маршрута не подставляется.'
+    elif 'лимит времени источника' in low:
+        code,summary,hint='budget','Источник не завершил сбор вовремя','Полученные цены сохранены. Примените общий прайс или повторите неудачные проверки.'
     elif low.startswith('не все веса загружены:'):
         code, summary, hint = 'partial', 'Часть весовой таблицы не загружена', 'Полученные цены доступны. Нажмите «Повторить загрузку», чтобы проверить остальные веса.'
     elif 'http 429' in low:
@@ -278,15 +295,18 @@ def explain_error(error):
     elif any(x in low for x in ("certificate_verify_failed", "certificate verify failed", "certificate problem")):
         code, summary = "certificate", "Не подтверждён сертификат сайта"
         hint = "Проверьте дату компьютера и доверенные сертификаты Windows; проверка HTTPS остаётся включённой."
-    elif any(x in low for x in ("ssl", "tls", "schannel", "eof", "connection_closed", "connection reset")):
-        code, summary = "tls", "Соединение с сайтом оборвалось при подключении"
-        hint = "Испробованы совместимые способы HTTPS. Проверьте, открывается ли источник в браузере на этом компьютере."
+    elif any(x in low for x in ("getaddrinfo", "nameresolution", "resolve host", "could not resolve")):
+        code, summary = "dns", "Не удалось найти адрес сайта"
+        hint = "Официальный сайт сейчас недоступен по этому адресу. Сохранённые цены оставлены; можно применить прайс из файла."
     elif any(x in low for x in ("timeout", "timed out", "время загрузки", "истекло время", "readtimeout")):
         code, summary = "timeout", "Сайт не ответил за отведённое время"
         hint = "Повторите загрузку этой компании позже; доступные прайсы уже сохранены."
-    elif any(x in low for x in ("getaddrinfo", "nameresolution", "resolve host")):
-        code, summary = "dns", "Не удалось найти адрес сайта"
-        hint = "Проверьте подключение к интернету и открытие официального сайта."
+    elif any(x in low for x in ("http 500", "http 502", "http 503", "http 504")):
+        code, summary = "server", "Сайт перевозчика временно вернул ошибку"
+        hint = "Сохранённые цены оставлены. Повторите обновление позже или примените прайс из файла."
+    elif any(x in low.replace('curl-tls12:', '').replace('curl-cffi-tls12:', '') for x in ("ssl", "tls", "schannel", "eof", "connection_closed", "connection reset")):
+        code, summary = "tls", "Соединение с сайтом оборвалось при подключении"
+        hint = "Испробованы совместимые способы HTTPS. Проверьте, открывается ли источник в браузере на этом компьютере."
     elif any(x in low for x in ("маршрут", "направлен", "другой формат", "диапазон", "распознан", "вместо")):
         code, summary = "format", "Источник ответил, но тариф не подтверждён"
         hint = "Проверьте направление и формат на странице источника. Неподтверждённая цена не считается LIVE."

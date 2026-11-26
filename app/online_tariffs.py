@@ -202,7 +202,7 @@ def parse_bsk_route(raw, origin, destination):
     soup=BeautifulSoup(raw,'lxml');origin=normalize_city(origin);destination=normalize_city(destination)
     for ident,city in [('ship_city',origin),('dest_city',destination)]:
         selected=soup.select('#'+ident+' option[selected]')
-        if len(selected)!=1 or normalize_city(text(selected[0]))!=city:
+        if not any(normalize_city(text(x))==city or x.get('value')=='0' for x in selected):
             raise ValueError('БСК: ответ не подтвердил выбранные города')
     matches=[]
     for heading in soup.select('h4'):
@@ -211,7 +211,7 @@ def parse_bsk_route(raw, origin, destination):
         if direction==[origin,destination]:matches.append(heading)
     if not matches:raise UnpublishedTariff('БСК: раздел тарифов не опубликовал выбранный маршрут')
     if len(matches)!=1:raise ValueError('БСК: несколько тарифов для выбранного маршрута; требуется проверка')
-    heading=matches[0];table=heading.parent.find('table')
+    heading=matches[0];table=heading.find_next('table')
     if table is None:raise ValueError('БСК: нет таблицы выбранного маршрута')
     groups=table.select('thead tr');body=table.select('tbody tr')
     if len(groups)!=2 or len(body)!=1:raise ValueError('БСК: изменилась структура тарифной таблицы')
@@ -281,9 +281,12 @@ def parse_bsk(raw, origin, destination):
 
 def parse_fastrans(raw, origin, destination):
     soup = BeautifulSoup(raw, 'lxml')
+    groups=[g for g in soup.select('.price-table') if [normalize_city(text(x)) for x in g.select('.price-table__location')]==[origin,destination]]
     heading = text(soup.find('h1'))
-    if origin not in heading or destination not in heading or heading.index(origin) > heading.index(destination):
-        raise ValueError('ФастТранс: страница относится к другому направлению')
+    if len(groups)>1:raise ValueError('ФастТранс: несколько таблиц выбранного маршрута')
+    if groups:soup=groups[0]
+    elif origin not in heading or destination not in heading or heading.index(origin) > heading.index(destination):
+        raise UnpublishedTariff('ФастТранс: в текущем прайсе не опубликован выбранный маршрут')
     marker = soup.select_one('.price-table__kg')
     if marker is None:
         raise ValueError('ФастТранс: таблица весовых тарифов не найдена')
@@ -300,6 +303,7 @@ def parse_fastrans(raw, origin, destination):
         tiers.append((previous,high,number(text(c))));previous=boundary
     zone=text(soup)
     start=zone.find('Фиксированные тарифы'); end=zone.find('Цены указаны',start)
+    if groups:end=len(zone)
     if start<0 or end<0:raise ValueError('ФастТранс: фиксированные тарифы не распознаны')
     fixed=[];previous=0
     for kg, money in re.findall(r'До\s*([\d,]+)\s*кг/.*?:\s*([\d\s]+)₽',zone[start:end],re.I):
@@ -434,7 +438,9 @@ def collect(company, origin, destination, profile_id="w100"):
     if company=='Пролайн' and {origin,destination}!={'Москва','Санкт-Петербург'}:
         from .proline import collect as calculator
         return calculator(origin,destination,profile_id)
-    if company=='АТЭК':require_corridor(company,origin,destination)
+    if company=='АТЭК':
+        from .atec import collect as current_atec
+        return current_atec(origin,destination)
     if company in {'Фортуна','ЭкспедицияПлюс'}:
         page='https://fte.ru/price/' if company=='Фортуна' else 'https://nevatk.ru/tarif/'
         raw,_=fetch(company,origin,destination,page)
@@ -442,22 +448,29 @@ def collect(company, origin, destination, profile_id="w100"):
         raw,meta=fetch(company,origin,destination,url,'XLSX',page,prefer_ranges=(company=='Фортуна'))
         vals=parse_workbook(company,raw,origin,destination)
     elif company=='БСК':
-        url=carrier_catalogs.bsk_route_url(origin,destination)
+        from . import document_cache
+        url=carrier_catalogs.bsk_route_url(origin,None if document_cache.active() else destination)
         raw,meta=fetch(company,origin,destination,url,'HTML','https://123789.ru/prices')
         vals,details=parse_bsk_route(raw,origin,destination);meta.update(details)
     elif company=='Мейджик':
-        if {origin,destination}!={'Москва','Санкт-Петербург'}:carrier_catalogs.magic_cities(origin,destination)
-        url='https://magic-trans.ru/include/mt-cost-traffic.php?'+urlencode({'cityFrom':origin,'cityTo':destination})
+        from . import document_cache
+        if not document_cache.active() and {origin,destination}!={'Москва','Санкт-Петербург'}:carrier_catalogs.magic_cities(origin,destination)
+        url='https://magic-trans.ru/include/mt-cost-traffic.php?'+urlencode({'cityFrom':origin,'cityTo':'' if document_cache.active() else destination})
         raw,meta=fetch(company,origin,destination,url,'JSON','https://magic-trans.ru/tarify/')
         vals=parse_magic(raw,destination)
     else:
         urls={
             'Пролайн':'https://proline.su/dostavka/sbp-msk/',
             'ФастТранс':None,
-            'АТЭК':'https://old.atec-logistic.ru/service-new/gruzoperevozki-iz-spb-v-msk/',
+            'АТЭК':'https://atec-logistic.ru/tariffs/',
             'БСК':'https://123789.ru/terminals-addresses/'+city_slug(origin),
         }
         if company=='ФастТранс':
+            from . import document_cache
+            if document_cache.active():
+                from .fastrans import origin_document
+                raw,meta=origin_document(origin)
+                return parse_fastrans(raw,origin,destination),{**meta,'destination':destination}
             urls[company]=('https://fastrans.ru/city/'+('moscow_saint-petersburg/' if origin=='Москва' else 'saint-petersburg_moscow/')) if {origin,destination}=={'Москва','Санкт-Петербург'} else carrier_catalogs.fastrans_route_url(origin,destination)
         raw,meta=fetch(company,origin,destination,urls[company])
         parser={'Пролайн':parse_proline,'ФастТранс':parse_fastrans,'АТЭК':parse_atec,'БСК':parse_bsk}[company]

@@ -14,6 +14,10 @@ _LOCKS={}
 _LOCK=threading.Lock()
 
 def catalog_bytes(url, *, json_response=False):
+    from . import document_cache
+    return document_cache.once(('carrier-catalog',url,json_response),lambda:_catalog_bytes(url,json_response=json_response))
+
+def _catalog_bytes(url, *, json_response=False):
     with _LOCK:lock=_LOCKS.setdefault(url,threading.Lock())
     with lock:
         item=_CACHE.get(url)
@@ -87,9 +91,8 @@ def baikal_route_url(origin,destination):
 
 def kit_pdf_origin(origin,pdf):
     """Resolve the one documented off-city terminal without hiding its name."""
-    from pypdf import PdfReader
-    from io import BytesIO
-    text=' '.join((PdfReader(BytesIO(pdf)).pages[0].extract_text() or '').split())
+    from .tariff_documents import pdf_reader
+    text=' '.join((pdf_reader(pdf).pages[0].extract_text() or '').split())
     match=re.search(r'Тарифы на перевозку груза из г\. (.+?) в другие представительства',text)
     if not match:raise ValueError('КИТ: заголовок исходящего PDF не найден')
     terminal=normalize_city(match.group(1))
@@ -116,6 +119,6 @@ def bsk_route_url(origin,destination):
         select=soup.select_one('#'+ident)
         if select is None or select.get('name')!=ident+'[]':
             raise ValueError('БСК: изменился выбор городов в разделе тарифов')
-        value=exact_id([(x.get('value',''),x.get_text(' ',strip=True)) for x in select.select('option[value]')],city,'БСК')
+        value='0' if city is None and select.select_one('option[value="0"]') else exact_id([(x.get('value',''),x.get_text(' ',strip=True)) for x in select.select('option[value]')],city,'БСК')
         params.append((select['name'],value))
-    return page+'?'+urlencode(params)
+    return page+'?'+urlencode(params+[('action','show')])

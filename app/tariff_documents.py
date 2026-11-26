@@ -25,11 +25,11 @@ _SESSION=ContextVar('tariff_document_session',default=None)
 
 
 @contextmanager
-def parsing_session():
+def parsing_session(cache=None):
     if _SESSION.get() is not None:
         yield
         return
-    token=_SESSION.set({})
+    token=_SESSION.set(cache if cache is not None else {})
     try:yield
     finally:_SESSION.reset(token)
 
@@ -463,7 +463,7 @@ def _parse_document(raw, filename, company, origin, destination):
            for _,rows in workbook_rows(raw) for r in rows[:20]):
         return parse_generic_workbook(raw,company,origin,destination)
     if company=='Возовоз':return parse_vozovoz(raw,origin,destination)
-    if company=='Werner':return parse_werner(raw,origin,destination)
+    if company in {'Werner','Главтрасса'}:return parse_werner(raw,origin,destination,company=company)
     if company=='ПЭК' and ext=='.xlsx':return parse_pek(raw,origin,destination)
     if company in {'Фортуна','ЭкспедицияПлюс'} and ext=='.xlsx':
         from .online_tariffs import parse_workbook

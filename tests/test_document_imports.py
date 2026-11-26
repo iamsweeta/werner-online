@@ -87,13 +87,15 @@ class ImportLifecycle(unittest.TestCase):
         out=io.BytesIO();pdf=PdfWriter();pdf.add_blank_page(width=200,height=200);pdf.write(out)
         response=self.preview(out.getvalue(),'scan.pdf');self.assertEqual(response.status_code,400);self.assertIn('текстового слоя',response.text)
     def test_export_matches_filters_provenance_and_keeps_filename_as_text(self):
-        self.commit(self.preview(name='=SUM(1).xlsx').json())
+        self.commit(self.preview(raw=table(rows=((1,111),(100,1234))),name='=SUM(1).xlsx').json())
         for include,expected in [(True,1234),(False,None)]:
             response=self.client.get('/api/export/excel',params={'layout':'matrix','origin':ROUTE[0],'destination':ROUTE[1],'companies':'Werner','live_only':True,'include_imports':include})
             wb=load_workbook(io.BytesIO(response.content),data_only=False)
-            prices=[r for r in wb['Тарифы'].values if r[0]=='до 100 кг'];self.assertEqual(prices[0][3],expected)
+            # A total-only 100 kg quote does not establish a published ₽/kg rate.
+            prices=[r for r in wb['Тарифы'].values if r[0]=='до 100 кг'];self.assertIsNone(prices[0][3])
+            parcel=[r for r in wb['Тарифы'].values if r[0]=='0–1 кг'];self.assertEqual(parcel[0][3],111 if include else None)
             audit=[r for r in wb['Источники'].values if r[1]=='до 100 кг'][0]
-            self.assertEqual(audit[2],'Файл пользователя');self.assertEqual(audit[7],'=SUM(1).xlsx')
+            self.assertEqual(audit[2],'Файл пользователя' if include else 'Нет данных');self.assertEqual(audit[7],'=SUM(1).xlsx' if include else None)
             self.assertTrue(all(c.data_type!='f' for row in wb['Источники'] for c in row));wb.close()
     def test_template_has_no_sample_prices(self):
         response=self.client.get('/api/import/template',params={'company':'ДЛ','origin':ROUTE[0],'destination':ROUTE[1]})

@@ -680,7 +680,15 @@ def collect_newline(origin="Санкт-Петербург",destination="Моск
     if len(vals)<12: raise RuntimeError(f"Новая Линия: слишком мало валидных диапазонов из PDF: {len(vals)}")
     missing=[p['id'] for p in COMMON_PROFILES if not p.get('is_minimum_profile') and p['id'] not in vals]
     extra_meta={'unavailable_profiles':{},'missing_profile_errors':{}}
-    if missing:
+    from .document_cache import active as bulk_active
+    if missing and bulk_active():
+        # The all-destination PDF is authoritative for the bulk rate matrix.
+        # Calling a quote calculator for every unpublished heavy-weight tier
+        # turned a two-document update into hundreds of slow requests. A
+        # missing published rate remains missing (last good / user prices are
+        # retained by the engine), never inferred from a shipment total.
+        extra_meta['missing_profile_errors']={pid:'Ставка не опубликована в общем PDF. Уточните в «Один маршрут» или примените подтверждённый прайс.' for pid in missing}
+    elif missing:
         try:
             from .newline_calculator import collect_missing
             extra,unavailable,proof=collect_missing(origin,destination,origin_terminal,route_name,missing)
@@ -1170,23 +1178,24 @@ def _bounded_source_download(source: dict[str,Any], *, request_read_timeout: int
     Unlike the legacy collector this path never falls back to a bundled snapshot:
     a network failure must remain FAILED so v42 can keep old data only as LAST GOOD.
     """
+    from . import document_cache
+    return document_cache.once(('source_download',source.get('url'),source.get('document_format')),lambda:_download_source_uncached(source))
+
+def _download_source_uncached(source):
     from . import legacy as core
     url=str(source.get("url") or "")
     started=time.monotonic()
     try:
         fmt=source.get('document_format') or ''
-        if source.get('prefer_ranges'):
-            try:result=download_ranges(url,expected=fmt,block_size=source.get('range_chunk_bytes',8000))
-            except DownloadError as partial_exc:
-                if 'HTTP 401' in str(partial_exc) or 'HTTP 403' in str(partial_exc):raise
-                try:result=download(url,referer=source.get('reference_url') or url,expected=fmt,timeout=20)
-                except DownloadError as full_exc:raise DownloadError(f'Загрузка частями: {partial_exc}; целиком: {full_exc}') from full_exc
-        else:
-            try:result=download(url,referer=source.get('reference_url') or url,expected=fmt,timeout=50)
-            except RejectedResponse:raise
-            except DownloadError:
-                if fmt.upper() not in {'PDF','XLS','XLSX'}:raise
-                result=download_ranges(url,expected=fmt,block_size=source.get('range_chunk_bytes',8000))
+        try:
+            result=download(url,referer=source.get('reference_url') or url,expected=fmt,timeout=35)
+        except RejectedResponse:raise
+        except DownloadError as exc:
+            # Retry ranges only for interrupted file transfers. DNS/access/TLS
+            # failures cannot be repaired by hundreds of tiny range requests.
+            code=explain_error(exc)['code']
+            if fmt.upper() not in {'PDF','XLS','XLSX'} or code in {'dns','access','certificate','rate_limit'}:raise
+            result=download_ranges(url,expected=fmt,timeout=35,block_size=256*1024)
         body=result.content; final_url=result.url; ct=result.content_type; status_code=result.status_code; transport=result.transport
     except Exception as exc:
         return {"status":"error","url":url,"duration_sec":round(time.monotonic()-started,2),"error":str(exc),"error_info":explain_error(exc)}
@@ -1306,7 +1315,7 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
     companies=list(dict.fromkeys(companies))
     attempts={};should_stop=should_stop or (lambda:False)
     results={}
-    docs=[c for c in companies if c=='ПЭК' or (c=='КИТ' and normalize_city(origin) in {'Москва','Санкт-Петербург'})]
+    docs=[]  # Direct verified file readers reuse one origin document in bulk.
 
     def finish(c, vals=None, meta=None, result=None, error=None):
         aid=attempts[c]
@@ -1327,7 +1336,7 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
             finish_live_attempt(c,origin,destination,aid,rows=0,error=message)
             result={'company':c,'ok':False,'rows':0,'message':message,'error_info':explain_error(message)}
         _log(f'{origin} → {destination} | {result["message"]}', console_message=(f'{origin} → {destination} | {c}: '+result['error_info']['summary']) if result.get('error_info') else None)
-        if on_progress:on_progress(result)
+        if on_progress and docs:on_progress(result)
         return result
 
     def document_job():
@@ -1346,9 +1355,14 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
             if company not in output:ready(company)
         return list(output.values())
 
-    def network_job(c):
+    def network_job_inner(c):
         attempts[c]=begin_live_attempt(c,origin,destination,profile_id)
         try:
+            from . import document_cache
+            document_cache.check_budget(c)
+            if c=='ПЭК':
+                from .official_documents import collect as official
+                vals,meta=official(c,origin,destination);return finish(c,vals,meta)
             if c in online_tariffs.ADAPTERS:
                 if full_grid and c=='Пролайн' and {normalize_city(origin),normalize_city(destination)}!={'Москва','Санкт-Петербург'}:
                     from .proline import collect as proline_grid
@@ -1357,7 +1371,7 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
                 return finish(c,vals,meta)
             if c=='Байкал Сервис':
                 from .baikal import collect as collect_baikal
-                vals,meta=collect_baikal(origin,destination,should_stop=should_stop)
+                vals,meta=collect_baikal(origin,destination,profile_ids=([p['id'] for p in COMMON_PROFILES if p['weight_kg']<=50 and not p.get('is_minimum_profile')] if document_cache.active() else None),should_stop=should_stop,timeout=15 if document_cache.active() else 45)
                 return finish(c,vals,meta)
             if c=='КИТ':
                 vals,meta=collect_kit(origin,destination)
@@ -1368,12 +1382,14 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
                 return finish(c,vals,meta)
             if c in {'Werner','Главтрасса'}:
                 document_error=None
-                if c=='Werner':
+                if c in {'Werner','Главтрасса'}:
                     try:
                         from .official_documents import collect as collect_official_document
                         vals,meta=collect_official_document(c,origin,destination)
                         return finish(c,vals,meta)
-                    except Exception as exc:document_error=str(exc)
+                    except Exception as exc:
+                        if document_cache.active():raise
+                        document_error=str(exc)
                 vals,meta=_collect_keyless_api_grid(c,origin,destination,profile_id)
                 if document_error:meta['document_error']=document_error
                 return finish(c,vals,meta)
@@ -1387,6 +1403,7 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
                     vals,meta=collect_official_document(c,origin,destination)
                     return finish(c,vals,meta)
                 except Exception as document_error:
+                    if document_cache.active():raise
                     try:
                         vals,meta=(_collect_calculator_grid(c,origin,destination) if full_grid else _collect_live_calculator(c,origin,destination,profile_id))
                         meta['document_error']=str(document_error)
@@ -1396,6 +1413,17 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
             vals,meta=(_collect_calculator_grid(c,origin,destination) if full_grid else _collect_live_calculator(c,origin,destination,profile_id))
             return finish(c,vals,meta)
         except Exception as exc:return finish(c,error=str(exc))
+
+    def network_job(c):
+        from . import v42_engine as engine,document_cache
+        from .tariff_documents import parsing_session
+        started=time.monotonic();events=[]
+        # Persist before the callback freezes evidence in the bulk checkpoint.
+        with engine.company_update_session(c,origin,destination),parsing_session(document_cache.parsing_cache(c,origin)):
+            value=network_job_inner(c)
+        document_cache.spend(c,time.monotonic()-started)
+        if on_progress:on_progress(value)
+        return value
 
     from contextvars import copy_context
     tasks=iter([(network_job,c) for c in companies if c not in docs]+([(document_job,None)] if docs else []))

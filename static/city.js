@@ -1,71 +1,121 @@
-const cityState={ready:false,initializing:false,seq:0,timer:null,data:null};
-function stopCityMonitor(){clearTimeout(cityState.timer);cityState.timer=null;cityState.seq++;}
-function citySelection(){return {company:$('cityCompany').value,city:$('citySelect').value};}
-function cityQuery(){return new URLSearchParams(citySelection()).toString();}
+const cityState={ready:false,seq:0,timer:null,view:null,importSeq:0,importToken:null,importBusy:false,importFiles:[]};
+function configureComparisonContext(name){
+  const city=name==='city';
+  ['cityFilters','cityScopeNote','cityMessage','cityLibraryDetails'].forEach(id=>$(id).hidden=!city);
+  ['routeFilters','routeLibraryDetails'].forEach(id=>$(id).hidden=city);
+  $('extendedRoutesToggle').closest('label').hidden=city;
+  $('comparisonHeading').textContent=city?'Выберите город':'Выберите направление';
+  $('exportButton').textContent=city?'Excel по городу':'Excel маршрута';
+  $('exportButton').title=city?'Отдельный файл: все компании и веса для выбранного города.':'Отдельный файл Excel выбранного маршрута.';
+  $('matrixDescription').textContent=city?'До 50 кг — за один забор или отвоз; от 100 кг — стоимость в пересчёте на 1 кг.':'Все контрольные веса маршрута. МИН — минимальная стоимость отправления компании.';
+  $('routeStatistics').querySelector('summary').textContent='Статистика и состояние загрузки';
+  state.compareController?.abort();state.comparePromise=null;state.compareRequestKey=null;
+  state.matrix=null;state.comparison=null;
+  ['matrixBody','mobileMatrixBody','comparisonTable','rateChart','graphLegend','integrationGrid'].forEach(id=>$(id)?.replaceChildren());
+  $('appliedFileFeedback').hidden=true;
+  if(city){state.liveOnly=false;state.includeImports=true;$('liveModeSelect').value='all';}
+  setRefreshRouteLock(false);
+}
+function stopCityMonitor(){clearTimeout(cityState.timer);cityState.seq++;}
+function cityQuery(){return new URLSearchParams({city:$('citySelect').value,service:$('cityService').value,profile:$('profileSelect').value,companies:[...state.calculationCompanies].join(',')}).toString();}
 async function initCity(){
-  if(cityState.initializing)return;
-  if(cityState.ready){loadCity();return;}
-  cityState.initializing=true;
+  if(!state.options)return;
+  if(!cityState.ready){
+    $('citySelect').innerHTML=(state.options.all_origins||state.options.origins).map(c=>`<option>${escapeHtml(c)}</option>`).join('');
+    let saved={};try{saved=JSON.parse(localStorage.getItem('tariff-city-v65')||'{}');}catch{}
+    const city=saved.city||$('originSelect').value;
+    if([...$('citySelect').options].some(o=>o.value===city))$('citySelect').value=city;
+    if(['pickup','delivery'].includes(saved.service))$('cityService').value=saved.service;
+    cityState.ready=true;
+  }
+  await loadCityComparison();
+}
+async function loadCityComparison(){
+  if(!cityState.ready||state.workspace!=='city')return;
+  clearTimeout(cityState.timer);const seq=++cityState.seq,query=cityQuery();
+  localStorage.setItem('tariff-city-v65',JSON.stringify({city:$('citySelect').value,service:$('cityService').value}));
   try{
-    const options=await getJSON('/api/city/options');
-    $('citySelect').innerHTML=options.cities.map(c=>`<option>${escapeHtml(c)}</option>`).join('');
-    $('cityCompany').innerHTML=options.companies.map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('');
-    let saved={};try{saved=JSON.parse(localStorage.getItem('tariff-city-v64')||'{}');}catch{}
-    const defaultCity=options.cities.includes($('originSelect').value)?$('originSelect').value:'Москва';
-    if(options.cities.includes(saved.city||defaultCity))$('citySelect').value=saved.city||defaultCity;
-    if(options.companies.some(c=>c.id===saved.company))$('cityCompany').value=saved.company;
-    cityState.ready=true;await loadCity();
-  }catch(error){$('cityMessage').textContent=error.message;}
-  finally{cityState.initializing=false;}
+    const view=await getJSON('/api/city/view?'+query);
+    if(seq!==cityState.seq||state.workspace!=='city')return;
+    cityState.view=view;renderComparison(view.comparison);renderMatrix(view.matrix);renderTariffGraph(view.matrix);
+    renderCitySources(view.sources);clearConnectionError();
+    const job=view.job||{},busy=['running','pausing'].includes(job.status);
+    $('cityMessage').textContent=job.message||'';$('collectButton').disabled=busy;$('collectButton').textContent=busy?'Обновляю…':'Обновить онлайн';
+    $('routeStopButton').hidden=!busy;$('routeStopButton').disabled=job.status==='pausing';
+    $('citySelect').disabled=busy;$('cityService').disabled=false;
+    if(busy)cityState.timer=setTimeout(loadCityComparison,1600);
+    if($('cityLibraryDetails').open)loadCityFiles();
+  }catch(e){if(seq===cityState.seq){$('cityMessage').textContent=e.message;$('collectButton').disabled=false;}}
 }
-function renderCity(data){
-  cityState.data=data;const rows=data.rows||[],busy=data.status==='running';
-  $('cityRefresh').disabled=busy;$('cityApply').disabled=busy||!$('cityFile').value;
-  $('cityRefresh').textContent=busy?'Обновляю…':'Обновить с сайта';
-  $('cityMessage').textContent=(data.message||'')+(data.status==='error'&&rows.length?' Показан последний сохранённый прайс.':'');
-  $('cityResultTitle').textContent=`${data.company} · ${data.city}`;
-  $('cityMeta').textContent=rows.length?[data.tax_basis||'НДС: см. оригинал',data.document_date?'Тарифы от '+data.document_date:'Дата в документе не определена',data.captured_at?'Получено '+new Date(data.captured_at).toLocaleDateString('ru-RU'):'',data.uploaded?'Из прайс-листа':'С официального сайта'].filter(Boolean).join(' · '):'';
-  $('cityEmpty').hidden=!!rows.length;$('cityTableWrap').hidden=!rows.length;$('cityConditionsBox').hidden=!rows.length;
-  $('cityRows').innerHTML=rows.map(r=>`<tr><th scope="row">${escapeHtml(r.weight)}${r.dimensions?`<details class="city-size"><summary>Габариты</summary>${escapeHtml(r.dimensions)}${r.pallets?' · паллеты: '+escapeHtml(r.pallets):''}</details>`:''}</th><td>${escapeHtml(r.volume||'см. габариты')}</td><td>${escapeHtml(fmt(r.pickup))}</td><td>${escapeHtml(fmt(r.delivery))}</td></tr>`).join('');
-  $('cityConditions').textContent=data.conditions||'';$('cityOriginal').hidden=!data.source_file;
-  $('cityOriginal').href='/api/city-prices/source?'+cityQuery();
+function renderCitySources(sources){
+  $('integrationGrid').innerHTML=sources.map(s=>{const item=cityState.view?.comparison.items.find(x=>x.company===s.id);return `<article class="integration-item"><strong>${escapeHtml(s.label)}</strong>${sourceBlock(item||{})}<button type="button" class="text-button" data-city-retry="${escapeHtml(s.id)}">Обновить компанию</button></article>`;}).join('');
+  document.querySelectorAll('[data-city-retry]').forEach(b=>b.addEventListener('click',()=>refreshCity([b.dataset.cityRetry])));
 }
-async function loadCity(){
-  if(!cityState.ready)return;
-  stopCityMonitor();const seq=cityState.seq,query=cityQuery();
-  localStorage.setItem('tariff-city-v64',JSON.stringify(citySelection()));
-  renderCity({...citySelection(),rows:[],message:'Читаю сохранённые тарифы…'});
-  const read=async()=>{
-    try{
-      const data=await getJSON('/api/city-prices?'+query);if(seq!==cityState.seq)return;
-      renderCity(data);
-      if(data.status==='running'&&state.workspace==='city')cityState.timer=setTimeout(read,1800);
-    }catch(error){if(seq===cityState.seq)$('cityMessage').textContent=error.message;}
-  };
-  await read();
-  if($('cityLibrary').open)loadCityFiles();
+async function refreshCity(companies=null){
+  $('collectButton').disabled=true;
+  try{await getJSON('/api/city/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({city:$('citySelect').value,companies:companies||[...state.calculationCompanies]})});await loadCityComparison();}
+  catch(e){$('cityMessage').textContent=e.message;$('collectButton').disabled=false;toast(e.message);}
+}
+async function stopCityRefresh(){
+  try{await getJSON('/api/city/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({city:$('citySelect').value})});$('cityMessage').textContent='Завершаю текущие запросы. Полученные цены останутся.';await loadCityComparison();}catch(e){toast(e.message);}
 }
 async function loadCityFiles(){
-  const company=$('cityCompany').value;$('cityApply').disabled=true;
-  try{
-    const data=await getJSON('/api/price-documents');if(company!==$('cityCompany').value)return;
-    const files=(data.files||[]).filter(f=>f.company===company);
-    $('cityFile').innerHTML='<option value="">Выберите прайс-лист</option>'+files.map(f=>`<option value="${escapeHtml(f.id)}">${escapeHtml(f.original_filename)}</option>`).join('');
-    $('cityFileHint').textContent=files.length?'Нужен городской раздел этого города. Межтерминальные цены не используются.':'Здесь доступны сохранённые прайсы с маршрутами и городским разделом, например полный PDF ДЛ или Excel Возовоза.';
-  }catch(error){$('cityFileHint').textContent=error.message;}
+  const d=await getJSON('/api/price-documents');cityState.importFiles=d.files||[];
+  $('cityDocumentList').innerHTML=(state.options?.companies||[]).filter(c=>state.calculationCompanies.has(c.id)).map(c=>{
+    const files=cityState.importFiles.filter(f=>f.company===c.id);
+    return `<div class="city-document-row"><strong>${escapeHtml(c.label)}</strong><span>${files.length?files.length+' документов':'Нет сохранённых документов'}</span><button class="button secondary" data-city-import="${escapeHtml(c.id)}" type="button">${files.length?'Применить файл':'Загрузить прайс'}</button></div>`;
+  }).join('');
+  $('cityDocumentList').querySelectorAll('[data-city-import]').forEach(b=>b.addEventListener('click',()=>openCityImport(b.dataset.cityImport)));
 }
-async function refreshCity(fromLibrary=false){
-  const selection=citySelection();if(fromLibrary&&!$('cityFile').value)return;
-  const seq=++cityState.seq;clearTimeout(cityState.timer);$('cityRefresh').disabled=true;$('cityApply').disabled=true;
-  try{
-    const data=await getJSON('/api/city-prices/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...selection,...(fromLibrary?{document_id:$('cityFile').value}:{})})});
-    if(seq!==cityState.seq)return;renderCity(data);
-    // Keep already saved rows visible while polling a replacement.
-    const poll=async()=>{try{const next=await getJSON('/api/city-prices?'+new URLSearchParams(selection));if(seq!==cityState.seq)return;renderCity(next);if(next.status==='running')cityState.timer=setTimeout(poll,1800);else if(next.status==='ready')toast('Городские тарифы сохранены.');}catch(error){if(seq===cityState.seq){$('cityMessage').textContent=error.message;$('cityRefresh').disabled=false;}}};
-    cityState.timer=setTimeout(poll,1200);
-  }catch(error){if(seq===cityState.seq){$('cityMessage').textContent=error.message;$('cityRefresh').disabled=false;$('cityApply').disabled=!$('cityFile').value;}}
+function resetCityPreview(){cityState.importSeq++;cityState.importToken=null;$('cityImportTable').innerHTML='';$('cityImportConfirmed').checked=false;$('cityImportConfirmWrap').hidden=true;$('cityImportApply').hidden=true;$('cityImportApply').disabled=true;$('cityImportApply').textContent='Применить цены из файла';$('cityImportMessage').textContent='';}
+function cityImportOptions(){
+  const c=$('cityImportCompany').value;$('cityImportSaved').innerHTML='<option value="">Выберите документ</option>'+cityState.importFiles.filter(f=>f.company===c).map(f=>`<option value="${escapeHtml(f.id)}">${escapeHtml(f.original_filename)}</option>`).join('');
+  $('cityTemplateLink').href='/api/city/import/template?'+new URLSearchParams({city:$('citySelect').value,company:c});
 }
-$('cityRefresh').addEventListener('click',()=>refreshCity());$('cityApply').addEventListener('click',()=>refreshCity(true));
-['citySelect','cityCompany'].forEach(id=>$(id).addEventListener('change',loadCity));
-$('cityLibrary').addEventListener('toggle',()=>{if($('cityLibrary').open)loadCityFiles();});
-$('cityFile').addEventListener('change',()=>{$('cityApply').disabled=!$('cityFile').value||cityState.data?.status==='running';});
+async function openCityImport(company){
+  resetCityPreview();$('cityImportFile').value='';
+  $('cityImportCompany').innerHTML=(state.options?.companies||[]).map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('');
+  if(company)$('cityImportCompany').value=company;
+  $('cityImportContext').textContent=$('citySelect').value+' · забор и доставка';$('cityImportDialog').showModal();
+  try{const d=await getJSON('/api/price-documents');cityState.importFiles=d.files||[];cityImportOptions();}catch(e){$('cityImportMessage').textContent=e.message;}
+}
+function cityImportBusy(value){cityState.importBusy=value;['cityImportPreview','cityImportCompany','cityImportFile','cityImportSaved'].forEach(id=>$(id).disabled=value);$('cityImportPreview').textContent=value?'Распознаю…':'Распознать';}
+async function previewCityImport(){
+  if(cityState.importBusy)return;resetCityPreview();const seq=cityState.importSeq;
+  const file=$('cityImportFile').files?.[0],document=$('cityImportSaved').value;
+  if(!file&&!document){$('cityImportMessage').textContent='Выберите документ из библиотеки или с компьютера.';return;}
+  const body=new FormData();body.set('company',$('cityImportCompany').value);body.set('city',$('citySelect').value);
+  if(file)body.set('file',file);else body.set('document_id',document);
+  cityImportBusy(true);
+  try{
+    let d=await getJSON('/api/city/import/preview',{method:'POST',body});
+    while(d.status==='parsing'){
+      if(seq!==cityState.importSeq)return;
+      $('cityImportMessage').textContent=d.message;await new Promise(r=>setTimeout(r,1000));d=await getJSON('/api/city/import/'+d.token);
+    }
+    if(seq!==cityState.importSeq)return;
+    if(d.status!=='ready')throw new Error(d.message||'Файл не распознан');
+    cityState.importToken=d.token;$('cityImportMessage').textContent=d.message;
+    $('cityImportTable').innerHTML='<table><thead><tr><th>Вес</th><th>Забор, ₽</th><th>Доставка, ₽</th><th>Объём / условия</th></tr></thead><tbody>'+d.rows.map(r=>`<tr><td>${escapeHtml(r.weight)}</td><td>${escapeHtml(fmtMoney(r.pickup))}</td><td>${escapeHtml(fmtMoney(r.delivery))}</td><td>${escapeHtml([r.volume,r.dimensions].filter(Boolean).join(' · '))}</td></tr>`).join('')+'</tbody></table>';
+    $('cityImportConfirmWrap').hidden=false;$('cityImportApply').hidden=false;
+  }catch(e){$('cityImportMessage').textContent=e.message;}finally{cityImportBusy(false);}
+}
+async function applyCityImport(event){
+  event.preventDefault();if(!cityState.importToken||!$('cityImportConfirmed').checked)return;
+  $('cityImportApply').disabled=true;$('cityImportApply').textContent='Применяю…';
+  try{
+    const r=await getJSON('/api/city/import/'+cityState.importToken+'/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})});
+    $('cityImportMessage').textContent=r.message;$('cityImportApply').textContent='Цены применены ✓';
+    $('appliedFileFeedback').textContent=r.message;$('appliedFileFeedback').hidden=false;toast(r.message);
+    await loadCityComparison();await refreshDocuments();
+  }catch(e){$('cityImportMessage').textContent=e.message;$('cityImportApply').textContent='Применить цены из файла';$('cityImportApply').disabled=false;}
+}
+['citySelect','cityService'].forEach(id=>$(id).addEventListener('change',loadCityComparison));
+$('cityLibraryDetails').addEventListener('toggle',()=>{if($('cityLibraryDetails').open)loadCityFiles().catch(e=>toast(e.message));});
+$('cityImportCompany').addEventListener('change',()=>{resetCityPreview();cityImportOptions();});
+$('cityImportSaved').addEventListener('change',()=>{resetCityPreview();$('cityImportFile').value='';});
+$('cityImportFile').addEventListener('change',()=>{resetCityPreview();$('cityImportSaved').value='';});
+$('cityImportPreview').addEventListener('click',previewCityImport);
+$('cityImportConfirmed').addEventListener('change',()=>{$('cityImportApply').disabled=!$('cityImportConfirmed').checked;});
+$('cityImportForm').addEventListener('submit',applyCityImport);
+$('cityImportClose').addEventListener('click',()=>{$('cityImportDialog').close();});

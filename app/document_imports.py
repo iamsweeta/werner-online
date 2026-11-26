@@ -188,7 +188,7 @@ def remove(company, origin, destination):
 
 
 def source_file(filename):
-    if not re.fullmatch(r'[a-f0-9]{32}\.(pdf|xlsx|xls|zip|csv)',filename):
+    if not re.fullmatch(r'[a-f0-9]{32}\.(pdf|xlsx|xls|zip|csv|docx)',filename):
         raise FileNotFoundError('Файл не найден')
     p=root()/'files'/filename
     if not data_store.exists(p):raise FileNotFoundError('Файл не найден')

@@ -214,7 +214,8 @@ def collect(origin, destination, profile_ids=None, *, should_stop=None, timeout=
     selected = list(dict.fromkeys('w001' if pid == 'min' else pid for pid in selected))
     should_stop = should_stop or (lambda: False)
     values, missing, responses = {}, {}, []
-    deadline = time.monotonic() + 240
+    from . import document_cache
+    deadline = time.monotonic() + (45 if document_cache.active() else 240)
     with _LIMIT, PublicClient(timeout=timeout) as client:
         start, end = client.route(origin, destination)
         origin_city, origin_terminal = start

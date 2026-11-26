@@ -49,7 +49,8 @@ def collect(origin,destination,profile_id='w100', *, profile_ids=None):
     ids=list(dict.fromkeys(profile_ids or [profile_id]))
     ids=['w001' if pid=='min' else pid for pid in ids]
     corridor={origin,destination}=={'Москва','Санкт-Петербург'}
-    deadline=time.monotonic()+max(50, 12*len(ids))
+    from . import document_cache
+    deadline=time.monotonic()+(45 if document_cache.active() else max(50,12*len(ids)))
     headers={'User-Agent':USER_AGENT,'Cache-Control':'no-cache'}
     with cr.Session(curl_options={CurlOpt.SSLVERSION:CurlSslVersion.TLSv1_2|(int(CurlSslVersion.TLSv1_2)<<16),
                                   CurlOpt.IPRESOLVE:1,CurlOpt.HTTP_VERSION:CurlHttpVersion.V1_1}) as session:

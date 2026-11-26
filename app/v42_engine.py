@@ -155,6 +155,8 @@ def _base_pack(origin: str, destination: str) -> dict[str, Any]:
 
 def _live_pack(origin: str, destination: str) -> dict[str, Any]:
     o,d=route_pair(origin,destination)
+    staging=_UPDATE.get()
+    if staging is not None and staging['route']==(o,d):return deepcopy(staging['live'])
     return _read_json(_route_cfg(o,d)["live"], {"schema":3,"route":{"origin":o,"destination":d},"companies":{},"profiles":{}})
 
 
@@ -174,6 +176,9 @@ def route_packs(origin: str, destination: str):
     return base,data[live_path],imports
 
 def _write_live(origin: str, destination: str, live: dict[str, Any]) -> None:
+    staging=_UPDATE.get()
+    if staging is not None and staging['route']==(origin,destination):
+        staging['live']=live;staging['dirty']=True;return
     _robust_json_write(_route_cfg(origin,destination)['live'], live)
 
 
@@ -202,6 +207,7 @@ def price_revision():
 
 def bump_price_revision():
     """Invalidate exports when prices OR their confirmation status change."""
+    if _UPDATE.get() is not None:return
     _robust_json_write(RUNTIME_DIR/'prices_revision.json',{'revision':uuid.uuid4().hex,'updated_at':_now()})
 
 
@@ -242,7 +248,10 @@ def save_live_update(company: str, origin: str, destination: str, profile_values
         for name in sources:
             if name and Path(name).name==name:
                 original=RUNTIME_DIR/'downloads'/name
-                if original.is_file():prepared.append(data_store.prepare_file(original))
+                if original.is_file():
+                    from . import document_cache
+                    st=original.stat()
+                    prepared.append(document_cache.once(('stored-source',str(original),st.st_mtime_ns,st.st_size),lambda p=original:data_store.prepare_file(p)))
     with STATE_LOCK:
         if not attempt_id and not live_company_state(origin,destination,company).get('current_attempt_id'):
             attempt_id=begin_live_attempt(company,origin,destination)
@@ -251,7 +260,10 @@ def save_live_update(company: str, origin: str, destination: str, profile_values
         aid=attempt_id or company_meta.get("current_attempt_id")
         if company_meta.get('current_attempt_id') != aid:
             raise ValueError('Устаревшая попытка обновления: её результат отклонён')
-        for item in prepared:data_store.register_file(item)
+        for item in prepared:
+            if item:
+                from . import document_cache
+                document_cache.once(('source-reference',item[0],item[2]),lambda v=item:data_store.register_file(v))
         captured_at=str(meta.get("captured_at") or _now())
         # Absence in a new response must not destroy the last successful price.
         # The quote below marks retained rows as unconfirmed, never as LIVE.
@@ -467,3 +479,31 @@ def coverage(origin: str, destination: str, company: str,*,packs=None) -> dict[s
             "source_url":state.get("source_url") or first.get("source_url"),"evidence_rows":exact,"embedded_rows":exact,"collected_rows":live_now,
             "last_collected_at":state.get("last_success_at"),"last_attempt_at":state.get("last_attempt_at"),
             "refresh_status":state.get("attempt_status") or "not_run","partial_errors":state.get("partial_errors",[]),"collection_errors":errs,"error_info":explain_error(errs[0]) if errs else None}
+
+# Coalesce begin/save/finish into one durable update for each carrier result.
+# The original is still saved before the result is reported as completed.
+from contextvars import ContextVar
+from contextlib import contextmanager
+_UPDATE=ContextVar('carrier_atomic_update',default=None)
+
+@contextmanager
+def company_update_session(company,origin,destination):
+    from . import cloud_db
+    o,d=route_pair(origin,destination)
+    with STATE_LOCK:base=_live_pack(o,d)
+    previous_attempt=base.get('companies',{}).get(company,{}).get('current_attempt_id')
+    token=_UPDATE.set({'route':(o,d),'live':base,'dirty':False})
+    try:
+        yield
+    finally:
+        staged=_UPDATE.get();_UPDATE.reset(token)
+        if staged['dirty']:
+            with STATE_LOCK:
+                current=_live_pack(o,d)
+                if current.get('companies',{}).get(company,{}).get('current_attempt_id')!=previous_attempt:
+                    raise RuntimeError('Появилась более новая проверка этой компании. Устаревший результат не применён.')
+                if company in staged['live'].get('companies',{}):current.setdefault('companies',{})[company]=staged['live']['companies'][company]
+                for pid,values in staged['live'].get('profiles',{}).items():
+                    if company in values:current.setdefault('profiles',{}).setdefault(pid,{})[company]=values[company]
+                with (cloud_db.transaction() if cloud_db.enabled() else __import__('contextlib').nullcontext()):
+                    _write_live(o,d,current);bump_price_revision()

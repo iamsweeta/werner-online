@@ -195,9 +195,13 @@ class FullMainWorkbook(unittest.TestCase):
             profiles={};meta={}
             for ci,c in enumerate(e.COMPANIES):
                 meta[c]={'current_attempt_id':'fixture','attempt_status':'success'}
-                for pid,value,rate in [('w001',500+ri*17+ci,None),('w005',700+ri*17+ci,None),
-                                       ('w100',100*(10+ri+ci/100),10+ri+ci/100),
-                                       ('w20000',20000*(9+ri+ci/100),9+ri+ci/100)]:
+                # Exercise every reference column with a distinct source value;
+                # minimum is derived from the smallest actual shipment total.
+                for pi,p in enumerate(e.COMMON_PROFILES):
+                    if p['id']=='min':continue
+                    pid=p['id'];weight=p['weight_kg']
+                    rate=None if weight<=50 else 10+ri+ci/100+(pi-10)/10000
+                    value=500+ri*17+ci+pi*7 if rate is None else weight*rate
                     profiles.setdefault(pid,{})[c]={'kind':'exact','price':value,'rate_per_kg':rate,
                         'attempt_id':'fixture','captured_at':'2026-01-01T00:00:00+00:00',
                         'source_url':'https://example.invalid/TEST-ONLY'}
@@ -221,8 +225,7 @@ class FullMainWorkbook(unittest.TestCase):
             for ri,row in enumerate(ws.iter_rows(min_row=2,max_row=255,max_col=32,values_only=True)):
                 self.assertEqual(row[1:3],routes[ri])
                 for pi,p in enumerate(e.COMMON_PROFILES):
-                    expected={'w001':500+ri*17+ci,'w005':700+ri*17+ci,'min':500+ri*17+ci,
-                              'w100':10+ri+ci/100,'w20000':9+ri+ci/100}.get(p['id'])
+                    expected=500+ri*17+ci if p['id']=='min' else (500+ri*17+ci+pi*7 if p['weight_kg']<=50 else round(10+ri+ci/100+(pi-10)/10000,4))
                     self.assertEqual(row[pi+3],expected,(c,ri,p['id']))
                     checked+=1
         self.assertEqual(checked,254*17*29)

@@ -29,7 +29,7 @@ ACTIVE={'queued','running','pausing'}
 WEIGHTS=[p['id'] for p in e.COMMON_PROFILES if not p.get('is_minimum_profile')]
 PART_SIZE=200
 SINGLE_WORKBOOK_LIMIT=400
-EXPORT_SCHEMA=64
+EXPORT_SCHEMA=65
 
 
 def now():return datetime.now().astimezone().isoformat(timespec='seconds')
@@ -287,7 +287,8 @@ class BulkManager:
                             if result['company'] in selected and result['company'] not in seen:
                                 self._save_result(ident,idx,o,d,result);seen.add(result['company'])
                                 c=result['company'];code=(result.get('error_info') or {}).get('code')
-                                failures[c]=failures.get(c,0)+1 if not result.get('ok') and code in {'access','timeout','tls','dns','certificate','rate_limit'} else 0
+                                if code=='budget':blocked[c]=str(result.get('message',''))
+                                failures[c]=failures.get(c,0)+1 if not result.get('ok') and code in {'access','timeout','tls','dns','certificate','rate_limit','server'} else 0
                                 if failures[c]>=3:
                                     blocked[c]='Источник приостановлен в этом сборе после трёх сетевых ошибок. Сохранённые цены оставлены. Повторите неудачные проверки позже. '+str(result.get('message',''))[:500]
                     if config.get('mode')=='saved':

@@ -34,7 +34,7 @@ def original(ident):
     meta=committed(ident)
     if not meta:raise ValueError('Прайс не найден или отключён. Выберите другой файл из библиотеки.')
     filename=str(meta.get('source_file',''))
-    if not re.fullmatch(r'[a-f0-9]{32}\.(pdf|xlsx|xls|csv|zip)',filename):
+    if not re.fullmatch(r'[a-f0-9]{32}\.(pdf|xlsx|xls|csv|zip|docx)',filename):
         raise ValueError('Оригинал этого прайса недоступен')
     return meta,root()/'files'/filename
 
