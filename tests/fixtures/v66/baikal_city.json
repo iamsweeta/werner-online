@@ -1,0 +1,100 @@
+{
+  "request": {
+    "id": "npon_1795964734799",
+    "departure[cityguid]": "0c5b2444-70a0-4932-980c-b4dc0d3f02b5",
+    "destination[cityguid]": "0c5b2444-70a0-4932-980c-b4dc0d3f02b5",
+    "destination[terminal]": "33",
+    "transport[]": "auto",
+    "cargo[summarycargo][length]": "0",
+    "cargo[summarycargo][width]": "0",
+    "cargo[summarycargo][height]": "0",
+    "cargo[summarycargo][maxweight]": "0",
+    "cargo[summarycargo][volume]": "0.5",
+    "cargo[summarycargo][weight]": "100.0",
+    "cargo[summarycargo][units]": "1",
+    "cargo[summarycargo][type]": "",
+    "cargo[summarycargo][typename]": "",
+    "cargo[summarycargo][oversized]": "0",
+    "cargo[summarycargo][estimatedcost]": "0",
+    "departure[pickup][street]": "",
+    "departure[pickup][house]": "",
+    "departure[pickup][housing]": "",
+    "departure[pickup][building]": "",
+    "departure[pickup][apartment]": "",
+    "departure[pickup][houseguid]": "",
+    "departure[pickup][customaddress]": "",
+    "departure[pickup][comment]": "",
+    "departure[pickup][date]": "2026-11-29T00:00:00"
+  },
+  "response": {
+    "id": "npon_1795964734799",
+    "transport": {
+      "auto": {
+        "departure": {
+          "guid": "0c5b2444-70a0-4932-980c-b4dc0d3f02b5",
+          "title": "Москва",
+          "services": [
+            {
+              "id": 2785,
+              "name": "Забор по городу",
+              "cost": 2391.2,
+              "individual": 0,
+              "description": ""
+            }
+          ],
+          "total": 2391.2
+        },
+        "destination": {
+          "guid": "0c5b2444-70a0-4932-980c-b4dc0d3f02b5",
+          "title": "Москва",
+          "services": [
+            {
+              "id": 2809,
+              "name": "Доставка по городу",
+              "cost": 2391.2,
+              "individual": 0,
+              "description": ""
+            }
+          ],
+          "total": 2391.2
+        },
+        "cargo": {
+          "description": "Мест 1, вес 100.0 кг, объем 0.5 м³",
+          "oversized": 0,
+          "services": [
+            {
+              "id": 2839,
+              "name": "Логистическая обработка груза на складе",
+              "cost": 427,
+              "individual": 0,
+              "description": ""
+            },
+            {
+              "id": 3237,
+              "name": "Услуга по информированию о статусе груза",
+              "cost": 15.25,
+              "individual": 0,
+              "description": ""
+            },
+            {
+              "id": 31,
+              "name": "Страховой сбор",
+              "cost": 108.7,
+              "individual": 0,
+              "description": ""
+            }
+          ],
+          "total": 550.95
+        },
+        "transit": {
+          "int": 2,
+          "day24": "суток",
+          "day": "дня",
+          "date_from": "2026-11-29T00:00:00",
+          "date_to": "2026-12-01T00:00:00"
+        },
+        "total": 5333.35
+      }
+    }
+  }
+}

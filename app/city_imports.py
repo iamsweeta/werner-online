@@ -77,7 +77,7 @@ def template(company,city):
     help=wb.create_sheet('Как заполнить');help.column_dimensions['A'].width=120
     for line in ['Цены в шаблоне отсутствуют. Перенесите только подтверждённые значения из прайса.',
       'Каждая строка: компания, город, нижняя граница (исключена), верхняя граница (включена), сумма в рублях за один забор/отвоз.',
-      'Один файл может содержать несколько городов. Для другого города сохраните тот же оригинал и выберите его из библиотеки.',
+      'Один файл может содержать несколько городов. Все распознанные города применяются вместе: повторно загружать файл не нужно.',
       'Пустая цена остаётся пустой. Это не ноль и не цена соседнего интервала.',
       'Укажите ограничения объёма, габаритов и условия. Стоимость между двумя адресами может включать два участка и дополнительные услуги.']:help.append([line])
     out=io.BytesIO();wb.save(out);return out.getvalue()
@@ -103,11 +103,14 @@ def start(company,city,*,raw=None,filename=None,document_id=None):
         def work():
             try:
                 from .tariff_documents import parsing_session
-                with parsing_session():result=parse(raw,name,company,city)
+                with parsing_session():
+                    result=parse(raw,name,company,city)
+                    from .city_index import parse_cities
+                    city_results=parse_cities(raw,name,company,selected=city,selected_result=result)
                 from .city_tariffs import _lookup
                 weights=sum(_lookup(result,p['weight_kg'],'pickup')[0] is not None or _lookup(result,p['weight_kg'],'delivery')[0] is not None for p in e.COMMON_PROFILES if not p.get('is_minimum_profile'))
                 if not weights:raise ValueError('Не удалось сопоставить городской прайс с весовыми строками. Используйте шаблон Excel.')
-                e._robust_json_write(pending(token),{'token':token,'status':'ready','meta':meta,'result':result,'rows':result['rows'],'weights':weights,'message':f'Распознано весов: {weights}. Проверьте цены и примените файл.'})
+                e._robust_json_write(pending(token),{'token':token,'status':'ready','meta':meta,'result':result,'city_results':city_results,'rows':result['rows'],'weights':weights,'message':f'Распознано городов: {len(city_results)}. Для {city} — {weights} весов. При применении сохранятся все распознанные города.'})
             except Exception as exc:e._robust_json_write(pending(token),{'token':token,'status':'error','meta':meta,'message':str(exc)[:1500]})
         thread=threading.Thread(target=work,daemon=True,name='city-import');_WORKERS[token]=thread;thread.start()
     return status(token)
@@ -117,7 +120,8 @@ def status(token):
     data=e._read_json(pending(token),{})
     if not data:raise ValueError('Предпросмотр не найден')
     if data.get('status')=='parsing' and not (_WORKERS.get(token) and _WORKERS[token].is_alive()):data.update(status='interrupted',message='Распознавание прервано перезапуском. Повторите чтение файла.')
-    return {k:v for k,v in data.items() if k!='result'}
+    results=data.get('city_results',{})
+    return {**{k:v for k,v in data.items() if k not in {'result','city_results'}},'cities':list(results),'city_rows':{c:r['rows'] for c,r in results.items()}}
 
 
 def commit(token,confirmed=False):
@@ -142,17 +146,25 @@ def commit(token,confirmed=False):
         else:
             source=price_library.root()/'files'/(ident+meta['extension']);data_store.write_bytes(source,raw)
             saved={**meta,'source_file':source.name,'uploaded':True,'source_type':'Файл пользователя','captured_at':e._now(),'uploaded_at':e._now(),
-                   'route_count':0,'city_count':1,'values_count':len(preview['result']['rows']),'service':'city'}
+                   'route_count':0,'city_count':len(preview.get('city_results') or {meta['city']:preview['result']}),'values_count':len(preview['result']['rows']),'service':'city'}
             with price_library.db() as db:db.execute('INSERT INTO files(id,company,meta,active) VALUES (?,?,?,1)',(ident,meta['company'],json.dumps(saved,ensure_ascii=False)))
-        company,city=meta['company'],meta['city'];current=e._read_json(path(company,city),{})
-        document={**preview['result'],**saved,'uploaded':True,'document_id':ident,'captured_at':e._now()}
-        # Never carry a previous route's prices into this city.
-        current['document']=document
-        for service in ('pickup','delivery'):
-            for p in e.COMMON_PROFILES:
-                if _lookup(document,p['weight_kg'],service,p.get('is_minimum_profile',False))[0] is not None:(current.get('manual',{}).get(service,{}) or {}).pop(p['id'],None)
-        current.update(company=company,city=city)
-        e._robust_json_write(path(company,city),current)
-        receipt={'ok':True,'id':ident,'company':company,'city':city,'weights':preview['weights'],'message':f'Цены из файла применены: {e.COMPANY_LABELS[company]}, {city} · {preview["weights"]} весов.'}
+        company,city=meta['company'],meta['city']
+        results=preview.get('city_results') or {city:preview['result']}
+        all_cities=sorted(set(saved.get('indexed_cities',[]))|set(results))
+        saved.update(city_count=len(all_cities),indexed_cities=all_cities)
+        with price_library.db() as db:db.execute('UPDATE files SET meta=?,active=1 WHERE id=?',(json.dumps(saved,ensure_ascii=False),ident))
+        defaults={path(company,c):{} for c in results}
+        current_records=data_store.read_json_many(defaults) if cloud_db.enabled() else {p:e._read_json(p,{}) for p in defaults}
+        for target,item in results.items():
+            current=current_records[path(company,target)]
+            document={**saved,**item,'uploaded':True,'document_id':ident,'captured_at':e._now()}
+            current['document']=document
+            for service in ('pickup','delivery'):
+                for p in e.COMMON_PROFILES:
+                    if _lookup(document,p['weight_kg'],service,p.get('is_minimum_profile',False))[0] is not None:(current.get('manual',{}).get(service,{}) or {}).pop(p['id'],None)
+            current.update(company=company,city=target)
+            e._robust_json_write(path(company,target),current)
+        receipt={'ok':True,'id':ident,'company':company,'city':city,'cities':list(results),'city_count':len(results),'weights':preview['weights'],
+                 'message':f'Цены из файла применены: {e.COMPANY_LABELS[company]} · городов: {len(results)}. Для {city} — {preview["weights"]} весов.'}
         e._robust_json_write(pending(token),{**preview,'status':'applied','receipt':receipt})
     return receipt

@@ -99,6 +99,15 @@ function renderDocumentRoute(){
     return `<tr><td>${escapeHtml(p.label||p.range_weight)}</td><td class="value-cell">${unresolved?'Выберите цену':escapeHtml(rateProfile(p)?(numeric(item.rate_per_kg)?fmt(item.rate_per_kg,'₽/кг'):'нет ставки · сумма '+fmt(item.price)):fmt(item.price))}</td><td>${escapeHtml(item.original_filename||item.archive_member||'')} ${escapeHtml(proof)}${route.meta?.ocr?' · OCR':''}</td></tr>`;
   }).join('');
 }
+function renderDocumentCityPreview(cities){
+  let host=wsEl('documentCityPreview');
+  if(!host){host=document.createElement('details');host.id='documentCityPreview';wsEl('documentWarnings').after(host);}
+  const names=Object.keys(cities);host.hidden=!names.length;host.open=false;
+  if(!names.length){host.replaceChildren();return;}
+  host.innerHTML=`<summary>Городские тарифы в этом файле · ${names.length}</summary><label>Город<select>${names.map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}</select></label><div class="table-wrap"></div>`;
+  function show(){const rows=cities[host.querySelector('select').value]?.rows||[];host.querySelector('div').innerHTML='<table><thead><tr><th>Вес</th><th>Забор, ₽</th><th>Доставка, ₽</th><th>Объём / условия</th></tr></thead><tbody>'+rows.map(r=>`<tr><td>${escapeHtml(r.weight)}</td><td>${escapeHtml(fmtMoney(r.pickup))}</td><td>${escapeHtml(fmtMoney(r.delivery))}</td><td>${escapeHtml([r.volume,r.dimensions,r.area].filter(Boolean).join(' · '))}</td></tr>`).join('')+'</tbody></table>';}
+  host.querySelector('select').addEventListener('change',show);show();
+}
 function renderDocumentPreview(job){
   documentState.job=job;wsEl('documentPreview').hidden=false;
   wsEl('documentPreviewTitle').textContent=job.filename;
@@ -107,6 +116,7 @@ function renderDocumentPreview(job){
   wsEl('documentRoutePreview').innerHTML=job.routes.map((r,i)=>`<option value="${i}">${escapeHtml(r.origin)} → ${escapeHtml(r.destination)} · ${Object.keys(r.values).length} цен</option>`).join('');
   wsEl('documentSkipped').hidden=!job.errors?.length;
   wsEl('documentErrors').innerHTML=(job.errors||[]).map(r=>`<p>${escapeHtml(r.file||[r.origin,r.destination].filter(Boolean).join(' → ')||(r.source_page?'Страница '+r.source_page:''))}: ${escapeHtml(r.message)}</p>`).join('');
+  renderDocumentCityPreview(job.city_results||{});
   renderConflicts();renderDocumentRoute();
 }
 async function parsePriceDocument(){
@@ -137,8 +147,8 @@ async function commitPriceDocument(){
   try{
     const result=await getJSON('/api/price-documents/commit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:documentState.job.token,resolutions:documentState.resolutions})});
     documentState.job.status='committed';localStorage.removeItem('tariff_document_job');wsEl('documentPreview').hidden=true;
-    wsEl('documentMessage').textContent=`Сохранено: ${result.route_count} маршрутов, ${result.values_count} цен. Прайс доступен в «Одном маршруте» и большой таблице. Внизу можно открыть любое его направление.`;
-    showDocumentPrices();
+    wsEl('documentMessage').textContent=`Сохранено: ${result.route_count} маршрутов, ${result.values_count} цен. Прайс доступен в «Одном маршруте» и большой таблице.${result.city_count?` Также применены городские тарифы: ${result.city_count} городов.`:""} Внизу можно открыть любое его направление.`;
+    showDocumentPrices(result.company);
     await refreshDocuments();await refreshBulkAfterDocuments();await compare();
   }catch(e){wsEl('documentMessage').textContent=e.message;}
   finally{documentBusy(false);}
@@ -176,7 +186,7 @@ async function refreshDocuments(){
     if(seq!==documentState.listSeq)return;
     wsEl('documentCountBadge').textContent=files.length?`(${files.length})`:'';
     if(!files.length){wsEl('documentsList').innerHTML='<p class="empty">Пока нет прайс-листов. Добавьте первый документ выше.</p>';return;}
-    wsEl('documentsList').innerHTML=files.map(f=>`<article class="document-item"><span class="document-icon">${escapeHtml((f.extension||'').slice(1).toUpperCase())}</span><div><h3>${escapeHtml(f.original_filename)}</h3><p>${escapeHtml(f.company)} · ${f.service==='city'?'городской прайс':Number(f.route_count)+' маршрутов'} · ${Number(f.values_count)} цен${f.ocr?' · OCR':''}</p><small>Дата тарифов: ${escapeHtml(f.document_date||'не определена')} · загружен ${escapeHtml(new Date(f.uploaded_at).toLocaleString('ru-RU'))}</small></div><div class="file-actions"><a href="/api/import-file/${encodeURIComponent(f.source_file)}" target="_blank" rel="noopener">Оригинал</a>${f.service==='city'?'<button class="text-button" type="button" data-open-workspace="city">Открыть городские тарифы</button>':`<button class="text-button" type="button" data-document-routes="${escapeHtml(f.id)}">Выбрать маршрут из файла</button>`}<button class="text-button" type="button" data-disable-document="${escapeHtml(f.id)}">Отключить</button></div><div class="document-route-picker" hidden></div></article>`).join('');
+    wsEl('documentsList').innerHTML=files.map(f=>`<article class="document-item"><span class="document-icon">${escapeHtml((f.extension||'').slice(1).toUpperCase())}</span><div><h3>${escapeHtml(f.original_filename)}</h3><p>${escapeHtml(f.company)} · ${f.service==='city'?'городской прайс':Number(f.route_count)+' маршрутов'} · ${Number(f.values_count)} цен${f.city_count?' · городов: '+Number(f.city_count):''}${f.ocr?' · OCR':''}</p><small>Дата тарифов: ${escapeHtml(f.document_date||'не определена')} · загружен ${escapeHtml(new Date(f.uploaded_at).toLocaleString('ru-RU'))}</small></div><div class="file-actions"><a href="/api/import-file/${encodeURIComponent(f.source_file)}" target="_blank" rel="noopener">Оригинал</a>${f.service==='city'?'<button class="text-button" type="button" data-open-workspace="city">Открыть городские тарифы</button>':`<button class="text-button" type="button" data-document-routes="${escapeHtml(f.id)}">Выбрать маршрут из файла</button>`}<button class="text-button" type="button" data-disable-document="${escapeHtml(f.id)}">Отключить</button></div><div class="document-route-picker" hidden></div></article>`).join('');
     wsEl('documentsList').querySelectorAll('[data-document-routes]').forEach(btn=>btn.addEventListener('click',()=>openDocumentRoutes(btn)));
     wsEl('documentsList').querySelectorAll('[data-disable-document]').forEach(btn=>btn.addEventListener('click',async()=>{
       btn.disabled=true;
@@ -220,8 +230,9 @@ wsEl('documentPointsButton')?.addEventListener('click',()=>{window.location.href
 
 // One document library and one persisted source choice for both Excel workflows.
 const routeDocumentsState={seq:0,busy:false};
-function showDocumentPrices(){
+function showDocumentPrices(company){
   state.liveOnly=false;state.includeImports=true;
+  if(company){state.calculationCompanies.add(company);state.hiddenGraphCompanies.delete(company);}
   if(wsEl('liveModeSelect'))wsEl('liveModeSelect').value='all';
 }
 async function refreshRouteDocuments(origin,destination){
@@ -247,7 +258,7 @@ async function refreshRouteDocuments(origin,destination){
       try{
         const receipt=await getJSON('/api/route-documents/select',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({company,origin,destination,document_id:select.value||null})});
         appliedFileNotice(receipt);
-        showDocumentPrices();await compare();await refreshBulkAfterDocuments();
+        showDocumentPrices(company);await compare();await refreshBulkAfterDocuments();
         toast(select.value?`Файл применён: ${company} · ${origin} → ${destination}`:'Автоматический выбор источника включён');
       }catch(e){const note=wsEl('appliedFileFeedback');note.hidden=false;note.classList.add('error');note.textContent='Не удалось применить файл: '+e.message;toast(e.message);}
       finally{routeDocumentsState.busy=false;await refreshRouteDocuments(wsEl('originSelect').value,wsEl('destinationSelect').value);}
@@ -265,7 +276,7 @@ async function openDocumentRoutes(button){
       const action=host.querySelector('button');action.disabled=true;
       try{
         const receipt=await getJSON('/api/route-documents/select',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({company:data.company,origin:route.origin,destination:route.destination,document_id:data.id})});
-        showDocumentPrices();state.calculationCompanies.add(data.company);
+        showDocumentPrices(data.company);
         // Documents may name destinations outside the shortened main catalog.
         wsEl('extendedRoutesToggle').checked=true;
         await changeRoute(route.origin,route.destination);setWorkspace('route',{focus:true});appliedFileNotice(receipt);

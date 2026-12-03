@@ -55,32 +55,58 @@ def horizontal(rows,price_label,weight_label=r'вес|количество,?\s*�
     dims=next((r[-count:] for r in rows[max(0,wi-2):wi+6] if r and 'габарит' in clean(r[0]).lower() and len(r)>=count+1),['']*count)
     return [row(weights[j],p,volume=clean(volumes[k]) if k<len(volumes) else '',dimensions=clean(dims[k]),source_column=j+1) for k,(j,p) in enumerate(zip(cols,prices))]
 
+
+def expedition_city(rows,city):
+    # Numbered rows are regional trips, even if the destination is in our city
+    # catalog. Unnumbered city rows have their own weight/volume header, which
+    # may occur repeatedly on one sheet. Districts may be combined only when
+    # their published prices and limits are identical.
+    exact=[(i,r) for i,r in enumerate(rows) if len(r)>4 and r[0] in (None,'') and normalize_city(r[1])==city]
+    hits=exact or [(i,r) for i,r in enumerate(rows) if len(r)>4 and r[0] in (None,'') and re.fullmatch(re.escape(city)+r'\s*\(районы?:[^)]+\)',clean(r[1]),re.I)]
+    found=[]
+    for i,r in hits:
+        wi=next((n for n in range(i-1,-1,-1) if any(re.fullmatch(r'Вес\s*\(кг\)',clean(c),re.I) for c in rows[n][:4])),None)
+        if wi is None or wi+1>=i:continue
+        w,v=rows[wi],rows[wi+1]
+        if not any('объем' in clean(c).lower().replace('ё','е') for c in v[:4]):continue
+        values=[row(w[j],round(num(r[j]),6) if num(r[j]) is not None else None,volume=clean(v[j]) if j<len(v) else '',source_row=i+1,source_column=j+1)
+                for j in range(4,min(len(w),len(r))) if re.fullmatch(r'\d[\d\s.,–—-]*(?:кг)?',clean(w[j]),re.I)]
+        if values:found.append((values,clean(r[1])))
+    if not found:return None
+    signature=lambda values:[(r['weight'],r['pickup'],r['delivery'],r['volume']) for r in values]
+    if any(signature(v)!=signature(found[0][0]) for v,_ in found[1:]):raise ValueError('ЭкспедицияПлюс: районы города имеют разные тарифы; нужен выбор района по оригиналу')
+    for r in found[0][0]:r['area']='; '.join(name for _,name in found)
+    return found[0][0]
+
 def parse_workbook(raw,company,city):
     candidates=[]
-    for title,rr in workbook_rows(raw):
+    sheets=list(workbook_rows(raw))
+    published=[title for title,_ in sheets if clean(title).lower()=='для размещения на сайте'] if company=='Мейджик' else []
+    for title,rr in sheets:
+        if published and title not in published:continue
         rows=list(rr);intro='\n'.join(' '.join(clean(x) for x in r) for r in rows[:24])
         if company=='Фортуна':
             if normalize_city(title)!=city or not re.search(r'Забор и доставка груза по городу\s+'+city_pattern(city),intro,re.I):continue
             values=horizontal(rows,r'Забор/доставка')
         elif company=='ЭкспедицияПлюс':
-            hits=[(i,r) for i,r in enumerate(rows) if len(r)>4 and normalize_city(r[1])==city and normalize_city(r[2])==city]
-            if not hits:continue
-            if len(hits)!=1:raise ValueError('ЭкспедицияПлюс: неоднозначная строка города')
-            i,r=hits[0];w=rows[0];v=rows[1]
-            if 'вес' not in clean(w[3]).lower():raise ValueError('Изменился заголовок городского прайса')
-            values=[row(w[j],r[j],volume=clean(v[j]),source_row=i+1,source_column=j+1) for j in range(4,min(len(w),len(r))) if 'кг' in clean(w[j])]
+            values=expedition_city(rows,city)
+            if not values:continue
         elif company=='Рейл Континент':
             if city=='Москва' and re.search('по Москве',intro,re.I):
                 values=horizontal(rows,r'Стоимость перевозки по г\.Москва, руб',r'количество,?\s*кг')
             else:
                 hits=[(i,r) for i,r in enumerate(rows) if len(r)>2 and normalize_city(r[1])==city]
+                if not hits:
+                    # Preserve the published service-area condition. Do not
+                    # treat heated carriage or a special district as a base rate.
+                    hits=[(i,r) for i,r in enumerate(rows) if len(r)>2 and re.fullmatch(re.escape(city)+r'\s*\((?:через\s+[^)]+|кроме удал[её]нных районов)\)',clean(r[1]),re.I)]
                 if len(hits)!=1:continue
                 i,r=hits[0];wr=next((r for r in rows[:8] if len(r)>2 and 'вес' in clean(r[1]).lower()),None)
                 if not wr:continue
                 vr=next((r for r in rows[:8] if len(r)>2 and 'объем' in clean(r[1]).lower()),['']*len(wr))
-                values=[row(wr[j],r[j],volume=clean(vr[j]),source_row=i+1,source_column=j+1) for j in range(2,min(len(wr),len(r)))]
+                values=[row(wr[j],r[j],volume=clean(vr[j]),area=clean(r[1]),source_row=i+1,source_column=j+1) for j in range(2,min(len(wr),len(r)))]
         elif company=='Мейджик':
-            if not re.search(r'по городу\s+г\.\s*'+city_pattern(city)+r'(?![а-яё])',intro,re.I):continue
+            if not re.search(r'по городу\s+(?:г\.\s*)?'+city_pattern(city)+r'(?![а-яё])',intro,re.I):continue
             wi=next((i for i,r in enumerate(rows) if len(r)>4 and clean(r[3])=='Вес (кг)'),None)
             matches=[(i,r) for i,r in enumerate(rows) if len(r)>4 and clean(r[1])=='Автоэкспедирование по городу *' and clean(r[3])=='руб']
             if wi is None or len(matches)!=1:continue
@@ -95,8 +121,33 @@ def parse_workbook(raw,company,city):
     if len(candidates)!=1:raise UnpublishedTariff(f'{company}: городской прайс для {city} не найден однозначно')
     return candidates[0]
 
+def _html(raw):
+    # One DOM per document while indexing its cities. The DOM is read-only.
+    from .tariff_documents import _SESSION
+    cache=_SESSION.get();key=('city-html',raw)
+    if cache is not None and key in cache:return cache[key]
+    s=BeautifulSoup(raw,'lxml');value=(s,s.get_text(' ',strip=True))
+    if cache is not None:cache[key]=value
+    return value
+
+def html_cities(raw,company):
+    """Only cities explicitly named in city-service headings are candidates."""
+    from .cities import city_names
+    s,text=_html(raw)
+    if company=='CTSgroup':return ['Москва'] if 'МКАД' in text else []
+    selector='h4' if company=='БСК' else 'h2'
+    headings=[clean(h.text) for h in s.select(selector)]
+    if company=='БСК':
+        prefix='Стоимость экспедирования в черте города '
+        names={normalize_city(h[len(prefix):]) for h in headings if h.startswith(prefix)}
+        return [c for c in city_names() if c in names]
+    prefix={'Пролайн':'Экспедирование по ','ФастТранс':'Получение груза в '}.get(company)
+    if not prefix:return []
+    headings=[h[len(prefix):] for h in headings if h.startswith(prefix)]
+    return [c for c in city_names() if any(re.fullmatch(city_pattern(c),h,re.I) for h in headings)]
+
 def parse_html(raw,company,city):
-    s=BeautifulSoup(raw,'lxml');alltext=s.get_text(' ',strip=True)
+    s,alltext=_html(raw)
     if company=='Пролайн':
         headings=[h for h in s.select('h2') if re.fullmatch(r'Экспедирование по '+city_pattern(city),clean(h.text),re.I)]
         if len(headings)!=1:raise UnpublishedTariff('Пролайн: нет городского раздела '+city)
@@ -181,6 +232,9 @@ def collect(company,city):
     from .online_tariffs import fetch
     from .carrier_catalogs import kit_origin,select_city_id,fastrans_route_url,bsk_route_url
     page=SOURCES[company]
+    if company=='Байкал Сервис':
+        from .baikal import collect_city
+        return collect_city(city)
     def read(url,fmt='HTML'):
         return fetch(company,city,city,url,fmt,page)
     if company in {'Фортуна','ЭкспедицияПлюс','Рейл Континент'}:

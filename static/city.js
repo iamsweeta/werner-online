@@ -96,7 +96,15 @@ async function previewCityImport(){
     if(seq!==cityState.importSeq)return;
     if(d.status!=='ready')throw new Error(d.message||'Файл не распознан');
     cityState.importToken=d.token;$('cityImportMessage').textContent=d.message;
-    $('cityImportTable').innerHTML='<table><thead><tr><th>Вес</th><th>Забор, ₽</th><th>Доставка, ₽</th><th>Объём / условия</th></tr></thead><tbody>'+d.rows.map(r=>`<tr><td>${escapeHtml(r.weight)}</td><td>${escapeHtml(fmtMoney(r.pickup))}</td><td>${escapeHtml(fmtMoney(r.delivery))}</td><td>${escapeHtml([r.volume,r.dimensions].filter(Boolean).join(' · '))}</td></tr>`).join('')+'</tbody></table>';
+    const cityRows=d.city_rows||{[$('citySelect').value]:d.rows};
+    const cities=Object.keys(cityRows);
+    function renderPreview(city){
+      $('cityImportTable').querySelector('[data-city-preview-table]').innerHTML='<table><thead><tr><th>Вес</th><th>Забор, ₽</th><th>Доставка, ₽</th><th>Объём / условия</th></tr></thead><tbody>'+(cityRows[city]||d.rows).map(r=>`<tr><td>${escapeHtml(r.weight)}</td><td>${escapeHtml(fmtMoney(r.pickup))}</td><td>${escapeHtml(fmtMoney(r.delivery))}</td><td>${escapeHtml([r.volume,r.dimensions,r.area].filter(Boolean).join(' · '))}</td></tr>`).join('')+'</tbody></table>';
+    }
+    $('cityImportTable').innerHTML=(cities.length>1?'<label>Проверить город<select data-city-preview-select>'+cities.map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')+'</select></label>':'')+'<div data-city-preview-table></div>';
+    const selector=$('cityImportTable').querySelector('[data-city-preview-select]');
+    if(selector){selector.value=$('citySelect').value;selector.addEventListener('change',()=>renderPreview(selector.value));}
+    renderPreview($('citySelect').value);
     $('cityImportConfirmWrap').hidden=false;$('cityImportApply').hidden=false;
   }catch(e){$('cityImportMessage').textContent=e.message;}finally{cityImportBusy(false);}
 }
@@ -107,6 +115,7 @@ async function applyCityImport(event){
     const r=await getJSON('/api/city/import/'+cityState.importToken+'/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})});
     $('cityImportMessage').textContent=r.message;$('cityImportApply').textContent='Цены применены ✓';
     $('appliedFileFeedback').textContent=r.message;$('appliedFileFeedback').hidden=false;toast(r.message);
+    showDocumentPrices(r.company||$('cityImportCompany').value);
     await loadCityComparison();await refreshDocuments();
   }catch(e){$('cityImportMessage').textContent=e.message;$('cityImportApply').textContent='Применить цены из файла';$('cityImportApply').disabled=false;}
 }

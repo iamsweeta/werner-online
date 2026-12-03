@@ -2,7 +2,7 @@
 from __future__ import annotations
 from .business_time import tariff_today
 import hashlib,json,re,sqlite3,threading,time,uuid,io,zipfile
-from contextlib import contextmanager
+from contextlib import contextmanager,nullcontext
 from datetime import date
 from pathlib import Path
 from . import v42_engine as e
@@ -271,6 +271,12 @@ def _candidates(raw,filename,company,origin):
     if ext=='.pdf':
         from . import scan_ocr
         if scan_ocr.needed(raw):return scan_ocr.pairs(scan_ocr.prepare(raw,company),origin)
+        if company=='ДЛ':
+            from .dellin_text import index
+            data=index(raw)
+            if origin and origin!=data['origin']:
+                raise ValueError(f'В PDF ДЛ указан город {data["origin"]}. Выберите его или автоматическое определение города.')
+            return [(data['origin'],d) for d in sorted(set(data['rows'])|set(data['errors'])) if e.is_supported_route(data['origin'],d)]
         reader=t.pdf_reader(raw);first=reader.pages[0].extract_text() or ''
         text='\n'.join(p.extract_text() or '' for p in reader.pages)
         if not text.strip():raise ValueError('В PDF нет текстового слоя. Используйте текстовый PDF или XLSX-шаблон для прайса.')
@@ -412,6 +418,10 @@ def start_preview(raw,filename,company,origin=None,document_date=None,_resume_to
                 _save_job(token)
             conflicts=[]
             parsed,errors=parse_routes(raw,name,company,origin,progress,conflicts)
+            from .city_index import parse_cities
+            native_origins={o for o,_ in parsed}
+            selected_city=next(iter(native_origins)) if len(native_origins)==1 else origin
+            with t.parsing_session():city_results=parse_cities(raw,name,company,selected=selected_city)
             routes=[];dates=set();warnings=[]
             if name!=filename:warnings.append('Имя файла исправлено: '+name+'. Содержимое проверено отдельно.')
             for (o,d),item in parsed.items():
@@ -431,8 +441,11 @@ def start_preview(raw,filename,company,origin=None,document_date=None,_resume_to
                     if not value.get('document_date'):value['document_date']=document_date
                     if value.get('document_date') and date.fromisoformat(value['document_date'])>tariff_today():raise ValueError('В документе указана будущая дата тарифов')
             if conflicts:warnings.append('В файлах есть разные цены для одного маршрута и веса. Выберите нужную версию каждой цены ниже.')
+            if city_results:warnings.append(f'В этом же файле распознаны городские тарифы: {len(city_results)} городов. Они также будут применены в разделе «Отправка по городу».')
             has_ocr=any(r['meta'].get('ocr') for r in routes)
             if has_ocr:warnings.insert(0,scan_ocr.WARNING)
+            if company=='ДЛ' and not has_ocr:
+                warnings.append('PDF ДЛ прочитан как текст. Межтерминальные ставки опубликованы только до 10 000 кг: строка 20 000 кг останется пустой.')
             warnings.append('Загрузка заменит ранее сохранённый прайс этой компании для распознанных маршрутов. Части одного прайса загружайте вместе.')
             if not dates:warnings.append('Дата тарифов не определена. Проверьте актуальность документа.')
             if any((tariff_today()-date.fromisoformat(s)).days>30 for s in dates):warnings.append('В документе есть тарифы старше 30 дней. Проверьте, что они ещё действуют.')
@@ -440,10 +453,10 @@ def start_preview(raw,filename,company,origin=None,document_date=None,_resume_to
             metadata={'token':token,'company':company,'original_filename':name,'extension':Path(name).suffix.lower(),
                       'sha256':hashlib.sha256(raw).hexdigest(),'created_at':e._now(),'document_date':next(iter(dates)) if len(dates)==1 else None,
                       'ocr':has_ocr}
-            e._robust_json_write(pending/(token+'.json'),{'meta':metadata,'routes':routes,'conflicts':conflicts})
+            e._robust_json_write(pending/(token+'.json'),{'meta':metadata,'routes':routes,'conflicts':conflicts,'city_results':city_results})
             (pending/(token+Path(name).suffix.lower())).touch()
             with LOCK:JOBS[token].update(created_at=metadata['created_at'],status='ready',routes=routes,conflicts=conflicts,warnings=warnings,errors=errors[:30],
-                skipped=len(errors),matched=len(routes),values_count=sum(len(r['values']) for r in routes),meta=metadata,message='Проверьте распознанные цены перед сохранением')
+                skipped=len(errors),matched=len(routes),values_count=sum(len(r['values']) for r in routes),city_results=city_results,meta=metadata,message='Проверьте распознанные цены перед сохранением')
         except Exception as exc:
             with LOCK:JOBS[token].update(status='error',message=str(exc)[:1500])
         finally:
@@ -480,7 +493,7 @@ def status(token):
 
 def commit(token,resolutions=None):
     ident=_id(token);path=root()/'multi_pending'/(ident+'.json')
-    with e.STATE_LOCK:
+    with e.STATE_LOCK,(cloud_db.transaction() if cloud_db.enabled() else nullcontext()):
         prior=committed(ident)
         if prior:return {'ok':True,'id':ident,**prior,'already_applied':True}
         data=e._read_json(path,{})
@@ -499,7 +512,8 @@ def commit(token,resolutions=None):
         from .document_imports import revision
         saved={**meta,'import_revision':revision()+1,'source_file':target.name,'uploaded_at':e._now(),'captured_at':e._now(),
                'source_type':'Файл пользователя','data_origin':'uploaded','online':False,'uploaded':True,
-               'route_count':len(data['routes']),'values_count':sum(len(r['values']) for r in data['routes'])}
+               'route_count':len(data['routes']),'values_count':sum(len(r['values']) for r in data['routes']),
+               'city_count':len(data.get('city_results',{})),'indexed_cities':list(data.get('city_results',{}))}
         from .document_imports import _check_values
         with db() as conn:
             conn.execute('INSERT INTO files(id,company,meta,active) VALUES (?,?,?,1)',(ident,meta['company'],json.dumps(saved,ensure_ascii=False)))
@@ -512,6 +526,8 @@ def commit(token,resolutions=None):
                     conn.execute('INSERT INTO prices(file,origin,destination,profile,payload) VALUES (?,?,?,?,?)',(ident,o,d,pid,json.dumps({**route['meta'],**value},ensure_ascii=False)))
         from .manual_prices import clear_covered
         for route in data['routes']:clear_covered(meta['company'],route['origin'],route['destination'],route['values'])
+        from .city_index import save_document
+        save_document(meta['company'],data.get('city_results',{}),ident,saved)
         data_store.delete(path);data_store.delete(source)
         from .document_imports import bump_revision
         bump_revision()

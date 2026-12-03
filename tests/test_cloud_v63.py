@@ -333,7 +333,7 @@ class CloudStorage(unittest.TestCase):
         import hashlib,zipfile
         from app import city_tariffs as city,v42_main as main,storage
         from fastapi.testclient import TestClient
-        raw=b'controlled city source';name=hashlib.sha256(raw).hexdigest()+'.xlsx'
+        raw='Компания;Город;Вес от, кг;Вес до, кг;Забор, руб;Доставка, руб;Объём до, м³;Условия\nWerner;Москва;0;5;123;456;0.1;Тест\n'.encode();name=hashlib.sha256(raw).hexdigest()+'.csv'
         source=self.e.RUNTIME_DIR/'city/files'/name
         def collected(company,place):
             self.store.write_bytes(source,raw)

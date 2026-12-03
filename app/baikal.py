@@ -149,8 +149,8 @@ class PublicClient:
         return self._request('POST', '/json/calculator', data=fields)
 
 
-def parse_reply(data, fields):
-    """Extract only the interterminal auto service; retain fuel already in cost."""
+def validated_reply(data, fields):
+    """Check identity and cargo before extracting any individual service."""
     if not isinstance(data, dict):
         raise ValueError('Байкал Сервис: изменился формат ответа калькулятора')
     errors = data.get('error') or data.get('errors')
@@ -179,6 +179,12 @@ def parse_reply(data, fields):
             raise ValueError('Байкал Сервис: ответ не подтвердил вес, объём или число мест')
     if cargo.get('oversized') not in (0, '0', False):
         raise ValueError('Байкал Сервис: получен тариф негабаритного груза')
+    return auto, cargo
+
+
+def parse_reply(data, fields):
+    """Extract only the interterminal auto service; retain fuel already in cost."""
+    auto, cargo = validated_reply(data, fields)
     services = cargo.get('services')
     if not isinstance(services, list):
         raise ValueError('Байкал Сервис: отсутствует детализация межтерминальной перевозки')
@@ -200,6 +206,59 @@ def parse_reply(data, fields):
                 f'{fields["cargo[summarycargo][units]"]} мест; плотность 200 кг/м³. '
                 'Топливный сбор уже включён. Без страхования, информирования, въезда и доставки до адреса. '
                 'Калькулятор публикует сумму; опубликованная ставка за кг отсутствует.'}
+
+
+def city_request(city,terminal,weight):
+    fields=make_request(city,city,terminal,terminal,weight)
+    for side,service in [('departure','pickup'),('destination','delivery')]:
+        fields.pop(side+'[terminal]')
+        for key in ('street','house','housing','building','apartment','houseguid','customaddress','comment'):
+            fields[f'{side}[{service}][{key}]']=''
+    fields['departure[pickup][date]']=fields.pop('departure[date]')
+    return fields
+
+
+def parse_city_reply(data,fields):
+    if fields.get('departure[cityguid]')!=fields.get('destination[cityguid]'):
+        raise ValueError('Байкал Сервис: городские тарифы нельзя взять из другого маршрута')
+    auto,_=validated_reply(data,fields)
+    prices={}
+    for side,service,ident,label in [('departure','pickup','2785','Забор по городу'),('destination','delivery','2809','Доставка по городу')]:
+        rows=[s for s in auto[side].get('services',[]) if str(s.get('id'))==ident and s.get('name')==label]
+        if len(rows)!=1:raise ValueError('Байкал Сервис: городской участок не выделен однозначно')
+        s=rows[0];cost=s.get('cost')
+        if s.get('individual') in (1,'1',True):continue
+        if isinstance(cost,bool) or not isinstance(cost,(float,int)) or not math.isfinite(cost) or cost<=0:continue
+        prices[service]=round(cost,2)
+    if not prices:raise UnpublishedTariff('Байкал Сервис: этот вес рассчитывается индивидуально')
+    w=float(fields['cargo[summarycargo][weight]'])
+    return {'weight':f'{w:g} кг','weight_exact':w,**prices,'volume':fields['cargo[summarycargo][volume]']+' м³',
+            'dimensions':fields['cargo[summarycargo][units]']+' мест; стандартный груз, без негабарита'}
+
+
+def collect_city(city,profile_ids=None):
+    from .v42_engine import COMMON_PROFILES
+    rows=[];evidence=[];errors=[]
+    with _LIMIT,PublicClient(timeout=25) as client:
+        (origin,terminal),_=client.route(city,city)
+        for profile in COMMON_PROFILES:
+            if profile.get('is_minimum_profile') or profile_ids and profile['id'] not in profile_ids:continue
+            fields=city_request(origin,terminal,profile['weight_kg'])
+            try:
+                reply=client.calculate(fields);evidence.append({'request':fields,'response':reply})
+                rows.append(parse_city_reply(reply,fields))
+            except UnpublishedTariff as exc:errors.append(str(exc))
+            except Exception as exc:
+                if not rows:raise
+                errors.append(str(exc));break
+    if not rows:raise UnpublishedTariff('Байкал Сервис: нет городских расчётов для выбранного веса')
+    raw=json.dumps({'company':'Байкал Сервис','city':city,'quotes':evidence},ensure_ascii=False).encode()
+    result={'rows':rows,'partial_errors':errors,'tax_basis':'Условия НДС — по официальному расчёту',
+        'conditions':'Публичный калькулятор: один участок адрес ↔ терминал в выбранном городе, без точного адреса. '
+        'Объём = вес / 200 (не менее 0,005 м³); места по 1000 кг. Показаны только отдельно рассчитанные услуги забора/доставки. '
+        'Складская обработка, страхование и информирование исключены. Окончательная сумма зависит от адреса и параметров груза.'}
+    meta={'source_url':PAGE,'captured_at':datetime.now().astimezone().isoformat(timespec='seconds'),'source_type':'Официальный городской калькулятор Байкал Сервис'}
+    return result,meta,raw,'json'
 
 
 def collect(origin, destination, profile_ids=None, *, should_stop=None, timeout=45):

@@ -83,8 +83,15 @@ def parse_fixed_workbook(raw,company,city):
 
 
 def parse_vozovoz(raw,city):
+    # The generator packages RUB, BYN and KZT variants together. Delivery
+    # headers in foreign variants still say «руб»; only the currency declaration
+    # in the interterminal sheet identifies Russian roubles reliably.
+    sheets=list(workbook_rows(raw))
+    currency=' '.join(clean(v) for title,rows in sheets if clean(title).lower()=='тарифы межтерм.перевозок' for r in rows for v in r).lower()
+    if 'vozovoz.ru' not in currency or 'российских рублях' not in currency:
+        raise ValueError('Возовоз: валюта RUB не подтверждена в документе')
     matches=[]
-    for title,rows in workbook_rows(raw):
+    for title,rows in sheets:
         if clean(title).lower()!='тарифы на доставку':continue
         rows=list(rows);start=next((i for i,r in enumerate(rows) if any(clean(v).lower()=='вес, кг' for v in r)),None)
         if start is None:continue
@@ -113,37 +120,8 @@ def parse_vozovoz(raw,city):
 
 
 def parse_dellin(raw,city):
-    reader=pdf_reader(raw)
-    first=reader.pages[0].extract_text() or ''
-    if not re.search(r'тарифы на межтерминальную перевозку из\s+'+city_pattern(city)+r'(?![а-яё])',clean(first),re.I):
-        raise ValueError('ДЛ: город в заголовке PDF не совпадает с выбранным городом')
-    for page_no,page in enumerate(reader.pages,1):
-        text=page.extract_text(extraction_mode='layout') or ''
-        marker=re.search('Тарифы на доставку от адреса и до адреса',text,re.I)
-        if not marker:continue
-        lines=text[marker.start():].splitlines()
-        pickup=next((line for line in lines if re.match(r'\s*Забор,?\s+руб',line)),None)
-        delivery=next((line for line in lines if re.match(r'\s*Отвоз,?\s+руб',line)),None)
-        wi=next((i for i,line in enumerate(lines) if 'Весовой груз' in line),None)
-        vi=next((i for i,line in enumerate(lines) if 'Объемный груз' in line or 'Объёмный груз' in line),None)
-        if not pickup or not delivery or wi is None or vi is None:continue
-        rx=r'\d+(?:[ \u00a0]\d{3})*(?:[,.]\d+)?'
-        a=list(re.finditer(rx,pickup));b=list(re.finditer(rx,delivery))
-        if len(a)<6 or len(a)!=len(b):raise ValueError('ДЛ: столбцы забора и отвоза не совпадают')
-        centers=[(m.start()+m.end())/2 for m in a];edges=[max(0,int(a[0].start()-6))]+[int((x+y)/2) for x,y in zip(centers,centers[1:])]+[len(pickup)+50]
-        result=[]
-        for i,(pm,dm) in enumerate(zip(a,b)):
-            lo,hi=edges[i:i+2]
-            weight=clean(' '.join(line[lo:hi] for line in lines[wi:vi] if line.strip()))
-            volume=clean(' '.join(line[lo:hi] for line in lines[vi:vi+2]))
-            if not re.search(r'\d',weight) or not re.search(r'\d',volume):raise ValueError('ДЛ: не сопоставлены границы столбцов')
-            result.append({'weight':weight,'volume':volume,'dimensions':'категория по оригиналу','pallets':'—',
-                'pickup':number(pm[0]),'delivery':number(dm[0]),'source_page':page_no})
-        condition_start=next((i for i,line in enumerate(lines) if line.strip().startswith('Расчет стоимости')),None)
-        conditions=clean(' '.join(lines[condition_start:])) if condition_start else 'Условия габаритов, времени и дополнительных услуг — в оригинале.'
-        return {'rows':result,'source_page':page_no,'document_date':dated(first),'tax_basis':tax_basis(first),
-            'conditions':conditions[:6000]}
-    raise ValueError('ДЛ: текстовая таблица доставки от адреса и до адреса не распознана. Скан городского раздела пока не поддерживается.')
+    from .dellin_text import city as parse_city
+    return parse_city(raw,city)
 
 
 def parse(raw,filename,company,city):
@@ -162,7 +140,7 @@ def parse(raw,filename,company,city):
             members=archive.infolist()
             if len(members)>30 or sum(m.file_size for m in members)>40*1024*1024:raise ValueError('Архив превышает предел распаковки')
             for member in members:
-                if not member.filename.lower().endswith(('.xls','.xlsx')):continue
+                if not member.filename.lower().endswith(('.xls','.xlsx','.pdf','.csv','.docx')):continue
                 try:
                     item=parse(archive.read(member),Path(member.filename).name,company,city)
                     item['archive_member']=member.filename;found.append(item)
@@ -225,11 +203,15 @@ def _work(company,city,document_id):
             result=parse(raw,meta['original_filename'],company,city)
             result.update(document_id=document_id,source_url=meta.get('source_url') or SOURCES[company],
                 source_file=meta['source_file'],original_filename=meta['original_filename'],sha256=meta['sha256'],uploaded=True,captured_at=e._now())
-        else:result=collect(company,city)
+        else:
+            result=collect(company,city)
+            from .city_index import index_online
+            count=index_online(company,city,result)
+            return
         with e.STATE_LOCK:
             prior=e._read_json(path(company,city),{})
             next_data={**prior,'document':result} if document_id else {**prior,**result}
-            e._robust_json_write(path(company,city),{**next_data,'company':company,'city':city,'status':'ready','last_attempt_at':e._now(),'message':f'Сохранено {len(result["rows"])} городских тарифов.'})
+            e._robust_json_write(path(company,city),{**next_data,'company':company,'city':city,'status':'partial' if result.get('partial_errors') else 'ready','last_attempt_at':e._now(),'message':f'Сохранено {len(result["rows"])} городских тарифов. Городов в файле: {result.get("indexed_city_count",1)}.'})
     except Exception as exc:
         with e.STATE_LOCK:
             old=e._read_json(path(company,city),{})
@@ -308,9 +290,15 @@ def _weight_bounds(label,previous=0):
 def _lookup(data,weight,service,minimum=False):
     candidates=[];previous=0;previous_inclusive=False
     for r in data.get('rows',[]):
+        if r.get('weight_exact') is not None:
+            price=number(r.get(service))
+            if price is not None and (minimum or weight==r['weight_exact']):candidates.append((price,r))
+            continue
         try:lo,hi,li,ui=_weight_bounds(r.get('weight',''),previous)
         except ValueError:continue
-        if lo==previous and not li:li=not previous_inclusive
+        # Adjacent published columns (до 10; 10–20) share a printed boundary.
+        # It belongs to the preceding column, not to both or neither.
+        if lo==previous and previous>0:li=not previous_inclusive
         if r.get('lower_exclusive'):li=False
         previous=hi;previous_inclusive=ui
         price=number(r.get(service))
@@ -329,7 +317,7 @@ def city_quote(company,city,service,profile,data):
     chosen={};amount=None;source_row={}
     for layer in layers:
         amount,source_row=_lookup(layer,profile['weight_kg'],service,profile.get('is_minimum_profile',False))
-        if amount is not None:chosen=layer;break
+        if amount is not None:chosen={**layer,**source_row.get('saved_source',{})};break
     manual=(data.get('manual') or {}).get(service,{}).get(profile['id'])
     weight=profile['weight_kg'];rate=None
     if amount is not None and not profile.get('is_minimum_profile') and weight>=100:rate=round(amount/weight,6)
@@ -337,8 +325,8 @@ def city_quote(company,city,service,profile,data):
         rate=manual['value'] if weight>=100 and not profile.get('is_minimum_profile') else None
         amount=round(rate*weight,4) if rate is not None else manual['value'];chosen=manual
     captured=chosen.get('captured_at');failed=data.get('status') in {'error','interrupted'}
-    uploaded=bool(chosen.get('uploaded'));online=bool(amount is not None and not manual and not uploaded and not failed and captured and e.age_seconds(captured)<=1800)
-    constraints=' · '.join(f'{label}: {clean(source_row[key])}' for key,label in [('weight','Вес'),('volume','Объём'),('dimensions','Габариты'),('pallets','Паллеты')] if source_row.get(key))
+    uploaded=bool(chosen.get('uploaded'));online=bool(amount is not None and not manual and not uploaded and not failed and not source_row.get('saved_source') and captured and e.age_seconds(captured)<=1800)
+    constraints=' · '.join(f'{label}: {clean(source_row[key])}' for key,label in [('weight','Вес'),('volume','Объём'),('dimensions','Габариты'),('pallets','Паллеты'),('area','Район')] if source_row.get(key))
     return {'company':company,'company_label':e.COMPANY_LABELS[company],'city':city,'city_service':service,
         'profile_id':profile['id'],'price':amount,'comparison_value':amount,'city_rate_per_kg':rate,
         'status':'ok' if amount is not None else 'unavailable','availability':'exact' if amount is not None else 'missing','display_text':'нет данных' if amount is None else str(amount),
@@ -346,10 +334,10 @@ def city_quote(company,city,service,profile,data):
         'data_origin':'manual' if manual else 'uploaded' if uploaded else 'live' if online else 'last_good' if amount is not None else 'missing',
         'source_type':'Введено вручную' if manual else 'Файл пользователя · городской тариф' if uploaded else 'Официальный городской прайс',
         'captured_at':captured,'document_date':chosen.get('document_date'),'source_url':chosen.get('source_url') or SOURCES[company],
-        'source_file':chosen.get('source_file'),'source_download_url':'/api/city-prices/source?'+__import__('urllib.parse',fromlist=['urlencode']).urlencode({'company':company,'city':city,'document':str(uploaded).lower()}),
+        'source_file':chosen.get('source_file'),'source_download_url':'/api/city-prices/source?'+__import__('urllib.parse',fromlist=['urlencode']).urlencode({'company':company,'city':city,'document':str(uploaded).lower(),'file_name':chosen.get('source_file') or ''}),
         'tax_basis':chosen.get('tax_basis'),'calculation_basis':('Цена одного участка адрес ↔ терминал. '+constraints+'. '+chosen.get('conditions',''))[:4000],
-        'refresh_status':'failed' if failed else 'running' if data.get('status')=='running' else 'success' if amount is not None else 'not_run',
-        'refresh_error':data.get('message') if failed else None,'error_info':explain_error(data.get('message','')) if failed else None,
+        'refresh_status':'failed' if failed else 'partial' if data.get('partial_errors') else 'running' if data.get('status')=='running' else 'success' if amount is not None else 'not_run',
+        'refresh_error':data.get('message') if failed else '; '.join(data.get('partial_errors',[])) or None,'error_info':explain_error(data.get('message','')) if failed else None,
         'message':constraints,'rate_basis':'calculated_city_total_divided_by_weight' if rate is not None and not manual else None}
 
 

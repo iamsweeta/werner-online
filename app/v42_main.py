@@ -21,7 +21,7 @@ from .v42_collectors import collect_selected, LOG_PATH
 from .cities import city_names, main_cities, MAIN_ORIGINS
 from .tariff_model import tariff_value, tariff_unit, is_rate_profile
 
-VERSION="65.0"
+VERSION="66.0"
 PORT=8423
 STATIC_DIR=BASE_DIR/"static"
 SETTINGS_PATH=RUNTIME_DIR/"settings.json"
@@ -178,7 +178,7 @@ def city_refresh(body:CityRequest):
 
 
 @app.get('/api/city-prices/source')
-def city_source(company:str,city:str,document:bool=False):
+def city_source(company:str,city:str,document:bool=False,file_name:str|None=None):
     from .city_tariffs import status
     from . import v42_engine as engine
     import re
@@ -191,7 +191,11 @@ def city_source(company:str,city:str,document:bool=False):
         try:meta,file=original(data.get('document_id'))
         except ValueError as exc:raise HTTPException(404,str(exc)) from exc
     else:
-        if not re.fullmatch(r'[a-f0-9]{64}\.(xlsx|xls|pdf|zip|html|json)',filename):raise HTTPException(404,'Исходный файл не сохранён')
+        if file_name:
+            allowed={filename}|{r.get('saved_source',{}).get('source_file') for r in data.get('rows',[])}
+            if file_name not in allowed:raise HTTPException(404,'Файл не относится к сохранённым тарифам этого города')
+            filename=file_name
+        if not re.fullmatch(r'[a-f0-9]{64}\.(xlsx|xls|pdf|zip|html|json|csv|docx)',filename):raise HTTPException(404,'Исходный файл не сохранён')
         file=engine.RUNTIME_DIR/'city'/'files'/filename
     file=data_store.materialize(file) if data_store.managed(file) else file
     if not file.is_file():raise HTTPException(404,'Исходный файл не найден')
@@ -653,7 +657,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
         content=export_bytes(origin,destination,_companies(companies),live_only=live_only,
                              include_imports=include_imports,all_loaded=all_loaded)
         return Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition":"attachment; filename=tariffs_v650_customer.xlsx"})
+                        headers={"Content-Disposition":"attachment; filename=tariffs_v660_customer.xlsx"})
     origin,destination=_validate_route(origin,destination); selected=_companies(companies)
     packs=route_packs(origin,destination)
     if not include_imports:packs=(packs[0],packs[1],{})
@@ -715,7 +719,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
             cell.alignment=Alignment(wrap_text=True,vertical='center')
         audit.row_dimensions[1].height=42;audit.auto_filter.ref=audit.dimensions
     ws.freeze_panes="D6"; out=BytesIO(); wb.save(out)
-    disposition='attachment; filename=tariffs_v650_matrix.xlsx'
+    disposition='attachment; filename=tariffs_v660_matrix.xlsx'
     if layout=='route':
         from urllib.parse import quote as urlquote
         stamp=datetime.now().strftime('%Y-%m-%d_%H-%M-%S')

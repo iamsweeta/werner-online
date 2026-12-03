@@ -12,9 +12,9 @@ WARNING='Цены прочитаны со скана (OCR). Числа пров�
 
 
 def needed(raw):
-    from .tariff_documents import pdf_reader
+    from .dellin_text import pages
     # Text PDFs retain their existing parser and do not pay the OCR cost.
-    return not any((p.extract_text() or '').strip() for p in pdf_reader(raw).pages[:2])
+    return not any(text.strip() for text in pages(raw)[:2])
 
 
 def prepare(raw,company,origin=None,destination=None):

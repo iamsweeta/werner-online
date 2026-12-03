@@ -19,7 +19,9 @@ def document_conditions(raw,extension):
     try:
         if extension in {'xlsx','xls','csv'}:
             text='\n'.join(' '.join(str(v or '') for v in row) for _,rows in t.workbook_rows(raw) for row in rows)
-        elif extension=='pdf':text='\n'.join(p.extract_text() or '' for p in t.pdf_reader(raw).pages[:3])
+        elif extension=='pdf':
+            from .dellin_text import pages
+            text='\n'.join(pages(raw)[:3])
         elif extension=='html':
             from bs4 import BeautifulSoup
             text=BeautifulSoup(raw,'lxml').get_text(' ',strip=True)

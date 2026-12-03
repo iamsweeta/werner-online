@@ -137,54 +137,9 @@ def dated(text):
 
 
 def parse_dellin(raw, origin, destination):
-    reader = pdf_reader(raw)
-    first = reader.pages[0].extract_text() or ''
-    header = norm(first.split('Направление')[0])
-    if not re.search(r'тарифы на межтерминальную перевозку из\s+' + city_pattern(origin) + r'(?![а-яё])', header, re.I):
-        raise ValueError(f'ДЛ: заголовок PDF не подтверждает отправление из {origin}')
-    # This parser intentionally accepts only the published 5 + 1 + 14 + 14 layout.
-    compact = re.sub(r'\s+', '', first[:1500]).replace('–', '-').replace('—', '-')
-    if not all(h in compact for h in ('5000-10000', '3000-4999', '100-149', '36-99', 'Стоимость,руб/кг')):
-        raise ValueError('ДЛ: изменился заголовок весовой таблицы; автоматическое сопоставление остановлено')
-    matches = []
-    texts = []
-    for page_no, page in enumerate(reader.pages, 1):
-        text = page.extract_text() or ''
-        texts.append(text)
-        end = re.search(r'Тарифы на доставку|Тарифы на услуги|Особые требования', text, re.I)
-        section = text[:end.start()] if end else text
-        lines = [' '.join(x.split()) for x in section.splitlines() if x.strip()]
-        for i, line in enumerate(lines):
-            row_start=None
-            for count in (1,2,3):
-                label=re.sub(r'-\s+', '-', ' '.join(lines[i:i+count]))
-                if normalize_city(label)==destination:
-                    row_start=i+count
-                    break
-            if row_start is None:
-                continue
-            cells = lines[row_start:row_start + 34]
-            if len(cells) != 34:
-                raise ValueError('ДЛ: неполная строка назначения в PDF')
-            try:
-                nums = [number(x) for x in cells]
-            except ValueError as exc:
-                raise ValueError('ДЛ: число колонок или структура строки изменились') from exc
-            matches.append((nums, page_no))
-        if end:
-            break
-    if len(matches) != 1:
-        raise ValueError(f'ДЛ: не найдена единственная межтерминальная строка {origin} → {destination}')
-    nums, page = matches[0]
-    kg_bounds = [(5000,10000),(3000,4999),(2500,2999),(2000,2499),(1500,1999),
-                 (1200,1499),(1000,1199),(800,999),(500,799),(300,499),
-                 (200,299),(150,199),(100,149),(36,99)]
-    fixed_bounds = [(0,1),(2,3),(4,5),(6,15),(16,35)]
-    vals = values_from_tiers([(lo,hi,rate) for (lo,hi),rate in zip(kg_bounds,nums[6:20])],
-                            fixed=[(lo,hi,rate) for (lo,hi),rate in zip(fixed_bounds,nums[:5])], minimum=nums[5])
-    return vals, {'parser':'ДЛ · первая межтерминальная таблица', 'source_page':page,
-                  'document_date':dated('\n'.join(texts)), 'route_verified':True,
-                  'calculation_basis':'ДЛ: фиксированный тариф до 35 кг (объём до 0,1 м³); далее max(минимум, вес × ₽/кг). До 10 000 кг; без адресной доставки и допуслуг.'}
+    from .dellin_text import parse
+    return parse(raw,origin,destination)
+
 
 
 def workbook_rows(raw):
@@ -437,7 +392,8 @@ def _parse_document(raw, filename, company, origin, destination):
         from . import scan_ocr
         if scan_ocr.needed(raw):
             return scan_ocr.parse(scan_ocr.prepare(raw,company,origin=origin,destination=destination),origin,destination)
-        first=pdf_reader(raw).pages[0].extract_text() or ''
+        from .dellin_text import pages
+        first=pages(raw)[0]
         if 'Тарифы на межтерминальную перевозку из' in first:
             if company!='ДЛ':raise ValueError('Это PDF Деловых Линий: выберите компанию ДЛ')
             return parse_dellin(raw,origin,destination)

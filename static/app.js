@@ -712,7 +712,7 @@ async function previewSavedImport(){
       $('importConfirmed').parentElement.hidden=true;
       $('importDoneButton').hidden=false;$('importApplyButton').textContent='Цены применены';
       $('importMessage').textContent='Сохранённые цены этого маршрута применены без повторного распознавания.';
-      state.calculationCompanies.add(file.company);state.liveOnly=false;state.includeImports=true;$('liveModeSelect').value='all';
+      showDocumentPrices(file.company);
       if(typeof appliedFileNotice==='function')appliedFileNotice(data);
       await loadOptions(data.origin,data.destination);await compare();
       if(typeof refreshBulkAfterDocuments==='function')await refreshBulkAfterDocuments();
@@ -748,9 +748,7 @@ async function applyImport(){
     importApplyNotice($('importMessage').textContent);$('importApplyButton').textContent='Цены применены';$('importDoneButton').hidden=false;toast('Цены из файла применены');
     $('importConfirmed').parentElement.hidden=true;
     if(typeof appliedFileNotice==='function')appliedFileNotice({company:data.company,origin:data.origin,destination:data.destination,filename:data.meta.original_filename,applied_prices:data.rows,document_id:data.meta.document_id});
-    state.calculationCompanies.add(data.company);
-    // Make the explicitly applied document visible immediately, including export.
-    state.liveOnly=false;state.includeImports=true;$('liveModeSelect').value='all';
+    showDocumentPrices(data.company);
     await loadOptions(data.origin,data.destination);await compare();
     if(typeof refreshDocuments==='function'){await refreshDocuments();await refreshBulkAfterDocuments();}
   }catch(e){if(committed){toast('Цены сохранены. Не удалось обновить экран: '+e.message);}else{importApplyNotice('Не удалось применить цены: '+e.message,true);$('importMessage').textContent=e.message;$('importApplyButton').textContent='Применить цены из файла';}}

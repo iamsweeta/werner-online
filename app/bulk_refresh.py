@@ -29,7 +29,7 @@ ACTIVE={'queued','running','pausing'}
 WEIGHTS=[p['id'] for p in e.COMMON_PROFILES if not p.get('is_minimum_profile')]
 PART_SIZE=200
 SINGLE_WORKBOOK_LIMIT=400
-EXPORT_SCHEMA=65
+EXPORT_SCHEMA=66
 
 
 def now():return datetime.now().astimezone().isoformat(timespec='seconds')
