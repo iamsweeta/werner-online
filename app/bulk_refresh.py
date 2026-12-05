@@ -29,7 +29,7 @@ ACTIVE={'queued','running','pausing'}
 WEIGHTS=[p['id'] for p in e.COMMON_PROFILES if not p.get('is_minimum_profile')]
 PART_SIZE=200
 SINGLE_WORKBOOK_LIMIT=400
-EXPORT_SCHEMA=66
+EXPORT_SCHEMA=661
 
 
 def now():return datetime.now().astimezone().isoformat(timespec='seconds')
@@ -171,7 +171,8 @@ class BulkManager:
         config=json.loads(job['config'])
         from .document_imports import revision
         outdated=bool(job['export_status']=='ready' and (config.get('export_schema')!=EXPORT_SCHEMA or config.get('export_price_revision')!=e.price_revision() or (config.get('include_imports',True) and config.get('export_document_revision')!=revision())))
-        if job['export_status']=='ready' and not self._export_path(job).is_file():
+        from .data_store import exists
+        if job['export_status']=='ready' and not exists(self._export_path(job)):
             job.update(export_status='error',message='Файл Excel не найден. Сохранённые цены доступны; нажмите «Создать Excel».')
         job.pop('config');job.pop('export_file')
         total=sum(counts.values());done=counts.get('done',0)
@@ -182,7 +183,8 @@ class BulkManager:
                     'total_routes':total,'completed_routes':done,'total_checks':total*len(config['companies']),
                     'completed_checks':sum(outcomes.values()),'outcomes':outcomes,'current':dict(current) if current else None,
                     'percent':round(100*sum(outcomes.values())/(total*len(config['companies'])),2) if total else 0,
-                    'recent':[],'export_outdated':outdated,'download_url':f'/api/bulk/{ident}/download' if job['export_status']=='ready' and not outdated else None})
+                    'recent':[],'poll_after_ms':5000 if job['export_status']=='running' else 10000,
+                    'export_outdated':outdated,'download_url':f'/api/bulk/{ident}/download' if job['export_status']=='ready' and not outdated else None})
         for row in last:
             value=json.loads(zlib.decompress(row['payload']))
             job['recent'].append({k:v for k,v in value.items() if k!='items'})
@@ -482,8 +484,8 @@ class BulkManager:
         if len(parts)<2 or parts[-2]!=job['id'] or not re.fullmatch(r'tariffs_(?:\d{3,}|all_routes)\.(?:xlsx|zip)',parts[-1]):
             return self.directory/'__missing_export__'
         file=(self.directory/job['id']/parts[-1]).resolve()
-        from .data_store import managed,exists,materialize
-        if managed(file) and exists(file):materialize(file)
+        # Status polling must not download/hash the whole workbook from S3.
+        # The download endpoint materializes it only on an explicit request.
         return file if file.is_relative_to(self.directory.resolve()) else self.directory/'__missing_export__'
 
     def download(self,ident):
@@ -491,6 +493,8 @@ class BulkManager:
         if self.status(ident).get('export_outdated'):raise ValueError('Данные изменились. Пересоберите Excel, чтобы включить последние сохранённые цены.')
         if job['export_status']!='ready' or not job['export_file']:raise ValueError('Excel ещё не готов')
         file=self._export_path(job)
+        from .data_store import managed,materialize
+        if managed(file):file=materialize(file)
         if not file.is_relative_to(self.directory.resolve()) or not file.is_file():raise ValueError('Файл выгрузки не найден')
         return file
 

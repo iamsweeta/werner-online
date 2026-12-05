@@ -305,13 +305,8 @@ async function loadBulkHistory(){
     wsEl('bulkHistory').innerHTML=(result.jobs||[]).map(j=>`<div class="history-row"><span>${escapeHtml(names[j.scope]||j.scope)} · ${escapeHtml(states[j.status]||j.status)}<small>${escapeHtml(new Date(j.created_at).toLocaleString('ru-RU'))}</small></span><button type="button" class="text-button" data-history-job="${escapeHtml(j.job_id)}">Открыть</button></div>`).join('')||'<p>Пока нет загрузок.</p>';
     wsEl('bulkHistory').querySelectorAll('[data-history-job]').forEach(button=>button.addEventListener('click',async()=>{
       if(state.bulkActive||bulkState.requesting||bulkState.job?.export_status==='running'){toast('Дождитесь создания Excel или остановите текущую загрузку.');return;}
-      const seq=++bulkState.viewSeq;stopBulkMonitor();
-      try{
-        const job=await getJSON('/api/bulk/'+encodeURIComponent(button.dataset.historyJob));
-        if(seq!==bulkState.viewSeq)return;
-        renderBulk(job);
-        if(['queued','running','pausing'].includes(job.status)||job.export_status==='running')monitorBulk(job.job_id);
-      }catch(e){if(seq===bulkState.viewSeq)toast(e.message);}
+      ++bulkState.viewSeq;stopBulkMonitor();
+      monitorBulk(button.dataset.historyJob);
     }));
   }catch{wsEl('bulkHistory').textContent='История временно недоступна. Сохранённые цены остаются в таблице.';}
 }

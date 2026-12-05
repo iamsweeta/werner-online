@@ -1,7 +1,7 @@
 """Populate the customer's workbook structure exclusively from application data.
 
 The bundled template contains headings and formatting only, never customer
-prices. Small parcels and MIN are RUB; heavy columns are published RUB/kg,
+prices. Small parcels and MIN are RUB; heavy columns are RUB/kg (calculated quotes carry an explicit comment),
 matching the reference workbook's two types of price columns.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from openpyxl import load_workbook
+from openpyxl.comments import Comment
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -108,7 +109,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                     rows=fill_document_gaps(rows,documents,*route)
                 snapshot[route]=rows
         data=snapshot.items()
-    values={}
+    values={};calculated_notes={}
     counts={'online':0,'saved':0,'document':0,'manual':0,'missing':0}
     audit=wb.create_sheet('Источники')
     audit.append(['Компания','Откуда','Куда','Диапазон','Стоимость отправки, ₽','Статус',
@@ -123,6 +124,8 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             for item in row['items']:
                 c=item['company']
                 values[(route,c,p['id'])]=_value(item,p,live_only,include_imports) if c in selected else None
+                if values[(route,c,p['id'])] is not None and item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':
+                    calculated_notes[(route,c,p['id'])]='Расчётная цена за кг. '+str(item.get('calculation_basis') or '')+'\nПолучено: '+str(item.get('captured_at') or '')+'\nИсточник: '+str(item.get('source_url') or '')
                 if c not in selected:continue
                 verified_now=bool(item.get('collected_online') if collection_info else item.get('online'))
                 if _allowed(item,live_only,include_imports) and tariff_value(item,p) is not None:
@@ -132,6 +135,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                 status=('Введено вручную' if item.get('manual') else 'Проверено при сборе' if collection_info and verified_now else 'Файл пользователя' if item.get('uploaded') else 'LIVE' if not collection_info and item.get('online')
                         else 'LAST GOOD' if item.get('price') is not None else 'Нет данных')
                 if collection_info and item.get('availability')=='on_request':status='По запросу'
+                if item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':status+=' · расчётная цена за кг'
                 if item.get('bulk_status')=='pending':status='Не проверено'
                 record=[c,*route,p['label'],item.get('comparison_value') if allowed else None,status,
                               item.get('captured_at'),item.get('source_url'),item.get('calculation_basis'),
@@ -167,6 +171,8 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                 if isinstance(val,(int,float)):
                     ws.cell(idx,col,val)
                 else:_text(ws,idx,col,val)
+                if (route,company,p['id']) in calculated_notes:
+                    ws.cell(idx,col).comment=Comment(calculated_notes[(route,company,p['id'])],'Источник тарифа')
             # The reference has volume columns. No volume tariffs are invented
             # from the weight grid or copied from the customer's workbook.
             for col in range(34,64):_text(ws,idx,col,None)
@@ -204,7 +210,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             ('Обновление','Запустите новый общий сбор в приложении, затем скачайте Excel'),
             ('Время цен','Цены проверялись последовательно. Дата каждого источника указана в «Источники». Это не одновременный снимок всех сайтов.'),
             ('Источники','Выбранный пользователем документ имеет приоритет для его строк. В автоматическом режиме: онлайн-цена, затем документ, затем последнее сохранённое значение. Даты и источники сохранены.' if collection_info.get('include_imports') else 'Онлайн-ответы; при неудачном обновлении — последнее сохранённое онлайн-значение с исходной датой. Файлы пользователя исключены.'),
-            ('Весовые источники','До 50 кг — сумма отправки; от 100 кг — опубликованная ставка руб/кг. Сумма и минимальная плата хранятся отдельно в «Источниках». Нет ставки — известна только сумма расчёта.'),
+            ('Весовые источники','До 50 кг — сумма отправки; от 100 кг — руб/кг. Для Байкал Сервиса допустима расчётная цена: сумма перевозки / вес. Такие ячейки отмечены примечанием «Расчётная», исходная сумма и параметры — на листе «Источники». Остальные значения — ставки прайса.'),
             ('Отсутствующие цены','Пустая ячейка: числовой тариф не получен, не опубликован или исключён фильтром. Причина — в Источниках. Это не нулевая стоимость.')]:
             report.append([label,value])
         report.append(['Результат проверки компаний','Количество'])
@@ -346,24 +352,31 @@ def _export_bytes(*args,audit_stream=None,**kwargs):
 
 
 def validate_xlsx(content):
-    """Validate the deliverable before publishing a ready download link."""
+    """Validate every XML and relationship with bounded memory.
+
+    The sources sheet can expand to hundreds of MB. Parsing it as one lxml
+    tree previously exceeded a 512 MB Render instance after a long collection.
+    Clearing completed nodes keeps validation proportional to a single row.
+    """
     from lxml import etree
     import posixpath
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
         if archive.testzip():raise ValueError('Повреждён ZIP-контейнер Excel')
         names=set(archive.namelist())
+        if len(names)!=len(archive.namelist()):raise ValueError('Excel содержит повторяющиеся части ZIP')
         for name in names:
             if not name.endswith(('.xml','.rels')):continue
-            root=etree.fromstring(archive.read(name))
-            if name.endswith('.rels'):
-                parent=posixpath.dirname(posixpath.dirname(name))
-                for rel in root:
-                    if rel.get('TargetMode')=='External':continue
-                    target=rel.get('Target','')
-                    target=target.lstrip('/') if target.startswith('/') else posixpath.normpath(posixpath.join(parent,target))
-                    if target not in names:raise ValueError('Excel ссылается на отсутствующий элемент: '+target)
-            if name.startswith('xl/worksheets/'):
-                ns={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
-                for dv in root.findall('.//m:dataValidation',ns):
-                    if dv.get('type')=='list' and '!' in (dv.findtext('m:formula1','',ns)):
-                        raise ValueError('Недопустимая межлистовая ссылка списка Excel')
+            parent=posixpath.dirname(posixpath.dirname(name))
+            with archive.open(name) as source:
+                for _,node in etree.iterparse(source,events=('end',),resolve_entities=False,no_network=True):
+                    if name.endswith('.rels') and node.tag.endswith('}Relationship') and node.get('TargetMode')!='External':
+                        target=node.get('Target','')
+                        target=target.lstrip('/') if target.startswith('/') else posixpath.normpath(posixpath.join(parent,target))
+                        if target not in names:raise ValueError('Excel ссылается на отсутствующий элемент: '+target)
+                    if name.startswith('xl/worksheets/') and node.tag.endswith('}formula1'):
+                        container=node.getparent()
+                        if container is not None and container.tag.endswith('}dataValidation') and container.get('type')=='list' and '!' in (node.text or ''):
+                            raise ValueError('Недопустимая межлистовая ссылка списка Excel')
+                    node.clear()
+                    while node.getprevious() is not None:
+                        del node.getparent()[0]

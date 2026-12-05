@@ -1,4 +1,4 @@
-"""Customer comparison units. An effective quotient is never a published rate."""
+"""Comparison units. Disclosed calculated quotes stay distinct from published rates."""
 import math
 
 
@@ -14,6 +14,8 @@ def tariff_value(item, profile):
     if item.get('price_is_minimum'):
         return None
     value = item.get('published_rate_per_kg') if is_rate_profile(profile) else item.get('comparison_value')
+    if value is None and is_rate_profile(profile) and item.get('rate_basis') == 'calculated_intercity_total_divided_by_weight':
+        value = item.get('calculated_rate_per_kg')
     return float(value) if positive(value) else None
 
 

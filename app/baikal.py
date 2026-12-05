@@ -53,11 +53,17 @@ def select_terminal(data, city, side):
     return defaults[0] if defaults else terminals[0]
 
 
+def control_volume(weight):
+    # Public calculator limit: 20 t / 72 m³. At 20 t the old 200 kg/m³
+    # assumption requested 100 m³ and the carrier correctly rejected it.
+    return round(min(72.0, max(.005, weight / 200)), 4)
+
+
 def make_request(origin, destination, origin_terminal, destination_terminal, weight):
     weight = float(weight)
     if not math.isfinite(weight) or not 0 < weight <= 20000:
         raise ValueError('Байкал Сервис: вес вне диапазона 0–20000 кг')
-    volume = round(max(.005, weight / 200), 4)
+    volume = control_volume(weight)
     # Use a group of standard pieces at large weights, not a 20-tonne single item.
     units = max(1, math.ceil(weight / 1000))
     fields = {
@@ -203,7 +209,7 @@ def parse_reply(data, fields):
     return {'kind': 'exact', 'price': round(price, 2), 'volume_m3': volume,
             'tariff_kind': 'calculator_shipment',
             'calculation_basis': f'Межтерминальная автоперевозка: {weight:g} кг, {volume:g} м³, '
-                f'{fields["cargo[summarycargo][units]"]} мест; плотность 200 кг/м³. '
+                f'{fields["cargo[summarycargo][units]"]} мест; контрольный объём = вес / 200, не более 72 м³. '
                 'Топливный сбор уже включён. Без страхования, информирования, въезда и доставки до адреса. '
                 'Калькулятор публикует сумму; опубликованная ставка за кг отсутствует.'}
 
@@ -236,13 +242,33 @@ def parse_city_reply(data,fields):
             'dimensions':fields['cargo[summarycargo][units]']+' мест; стандартный груз, без негабарита'}
 
 
-def collect_city(city,profile_ids=None):
+def calculated_weight_rate(item, weight):
+    """A disclosed effective quote, never written into the published-rate field.
+
+Also works for previously saved, validated calculator responses. The quote
+must be exact and retain its standard cargo volume. No other carrier or
+uploaded tariff is converted by this function's caller.
+"""
+    cost = item.get('price')
+    if item.get('tariff_kind') != 'calculator_shipment' or item.get('kind') != 'exact' or weight < 100:
+        return None
+    if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost <= 0:
+        return None
+    volume = item.get('volume_m3')
+    if isinstance(volume, bool) or not isinstance(volume, (int, float)) or not math.isclose(volume, control_volume(weight), rel_tol=1e-6):
+        return None
+    return round(cost / weight, 6)
+
+
+def collect_city(city,profile_ids=None,*,should_stop=None):
     from .v42_engine import COMMON_PROFILES
     rows=[];evidence=[];errors=[]
     with _LIMIT,PublicClient(timeout=25) as client:
         (origin,terminal),_=client.route(city,city)
         for profile in COMMON_PROFILES:
             if profile.get('is_minimum_profile') or profile_ids and profile['id'] not in profile_ids:continue
+            if should_stop and should_stop():
+                errors.append('Загрузка остановлена. Полученные цены сохранены.');break
             fields=city_request(origin,terminal,profile['weight_kg'])
             try:
                 reply=client.calculate(fields);evidence.append({'request':fields,'response':reply})
@@ -255,7 +281,7 @@ def collect_city(city,profile_ids=None):
     raw=json.dumps({'company':'Байкал Сервис','city':city,'quotes':evidence},ensure_ascii=False).encode()
     result={'rows':rows,'partial_errors':errors,'tax_basis':'Условия НДС — по официальному расчёту',
         'conditions':'Публичный калькулятор: один участок адрес ↔ терминал в выбранном городе, без точного адреса. '
-        'Объём = вес / 200 (не менее 0,005 м³); места по 1000 кг. Показаны только отдельно рассчитанные услуги забора/доставки. '
+        'Объём = вес / 200 (не менее 0,005 и не более 72 м³); места по 1000 кг. Показаны только отдельно рассчитанные услуги забора/доставки. '
         'Складская обработка, страхование и информирование исключены. Окончательная сумма зависит от адреса и параметров груза.'}
     meta={'source_url':PAGE,'captured_at':datetime.now().astimezone().isoformat(timespec='seconds'),'source_type':'Официальный городской калькулятор Байкал Сервис'}
     return result,meta,raw,'json'

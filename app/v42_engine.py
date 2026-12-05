@@ -75,7 +75,7 @@ COMMON_PROFILES = [
     {"id":"min","label":"МИН","weight_kg":1.0,"volume_m3":0.0,"description":"МИН — минимальная стоимость отправки","range_weight":"МИН","range_volume":"","unit":"₽","is_minimum_profile":True,"comparison_mode":"minimum","tariff_type":"Минимальная стоимость"},
 ]
 for w in (100,200,250,300,400,500,600,700,750,800,1000,1200,1500,2000,2500,3000,5000,10000,20000):
-    COMMON_PROFILES.append({"id":f"w{w}","label":f"до {w} кг","weight_kg":float(w),"volume_m3":0.0,"description":f"до {w} кг","range_weight":f"до {w} кг","range_volume":"","unit":"₽/кг","comparison_mode":"published_rate","tariff_type":"Ставка из прайса"})
+    COMMON_PROFILES.append({"id":f"w{w}","label":f"до {w} кг","weight_kg":float(w),"volume_m3":0.0,"description":f"до {w} кг","range_weight":f"до {w} кг","range_volume":"","unit":"₽/кг","comparison_mode":"published_rate","tariff_type":"Цена за килограмм"})
 PROFILE_BY_ID = {p["id"]: p for p in COMMON_PROFILES}
 
 def _now() -> str:
@@ -437,9 +437,18 @@ def _route_quote(company: str, origin: str, destination: str, profile_id: str, p
             msg=f"LAST GOOD: архивная запись исходного проекта для {o} → {d}{where}; актуальность не проверена."
         if not uploaded and current_status=="failed" and company_live.get("last_error"):
             msg += " Последнее обновление завершилось ошибкой; сохранённое значение не выдано за LIVE."
+        calculated_rate=None
+        if company=='Байкал Сервис' and use_live and not uploaded and weight>=100 and not p.get('is_minimum_profile') and item.get('rate_per_kg') is None:
+            from .baikal import calculated_weight_rate, PAGE
+            if source_url==PAGE:calculated_rate=calculated_weight_rate(item,weight)
+        if calculated_rate is not None:
+            explanation=f'Расчётная цена за кг: {float(price):g} ₽ / {weight:g} кг = {calculated_rate:g} ₽/кг; объём {item["volume_m3"]:g} м³. Это отношение суммы к весу, не опубликованная ставка прайса.'
+            base['calculation_basis']=base['calculation_basis']+' '+explanation
+            msg+=' '+explanation
         return {**base,"status":"ok","price":float(price),"comparison_value":float(price),"price_is_minimum":False,
-                "tariff_value":item.get('rate_per_kg') if p['weight_kg']>=100 and not p.get('is_minimum_profile') else float(price),
+                "tariff_value":(item.get('rate_per_kg') if item.get('rate_per_kg') is not None else calculated_rate) if p['weight_kg']>=100 and not p.get('is_minimum_profile') else float(price),
                 "tariff_unit":tariff_unit(p),
+                "calculated_rate_per_kg":calculated_rate,"rate_basis":'calculated_intercity_total_divided_by_weight' if calculated_rate is not None else None,
                 "display_text":f"{float(price):.0f} ₽","effective_rate_per_kg":round(effective_rate,4) if effective_rate is not None else None,
                 "published_rate_per_kg":item.get("rate_per_kg"),"minimum_charge":item.get("minimum") or item.get("minimum_charge"),"message":msg}
     if kind=="lower_bound" and price is not None:

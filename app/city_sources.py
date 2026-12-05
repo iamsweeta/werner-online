@@ -228,13 +228,16 @@ def discover(raw,page,pattern):
     if len(set(links))!=1:raise ValueError('Не найдена единственная текущая ссылка на городской прайс')
     return quote(links[0],safe=':/?&=%')
 
-def collect(company,city):
+def collect(company,city,*,should_stop=None):
     from .online_tariffs import fetch
     from .carrier_catalogs import kit_origin,select_city_id,fastrans_route_url,bsk_route_url
     page=SOURCES[company]
+    if company=='ПЭК':
+        from .pek_city import collect_city
+        return collect_city(city,should_stop=should_stop)
     if company=='Байкал Сервис':
         from .baikal import collect_city
-        return collect_city(city)
+        return collect_city(city,should_stop=should_stop)
     def read(url,fmt='HTML'):
         return fetch(company,city,city,url,fmt,page)
     if company in {'Фортуна','ЭкспедицияПлюс','Рейл Континент'}:
@@ -272,10 +275,5 @@ def collect(company,city):
         if urlsplit(url).hostname!='magic-trans.ru' or not urlsplit(url).path.lower().endswith('.xlsx'):raise ValueError('Мейджик: ссылка на прайс не подтверждена')
         raw,meta=read(url,'XLSX')
         return parse_workbook(raw,company,city),meta,raw,'xlsx'
-    elif company in {'ПЭК','Байкал Сервис'}:
-        # These public service pages do not expose a single weight-only table.
-        # Request-specific/address quotes must not masquerade as a city tariff.
-        read(page)
-        raise UnpublishedTariff(company+': единая базовая таблица городских тарифов не опубликована на странице услуги. Примените прайс перевозчика или заполненный шаблон Excel.')
     else:raw,meta=read(page)
     return parse_html(raw,company,city),meta,raw,'html'

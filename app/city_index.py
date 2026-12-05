@@ -48,9 +48,14 @@ def save_online(company,results,meta):
                 # Calculator failures may affect only a few exact weights.
                 # Keep their last successful quotes with their original date
                 # and original file, never mark those rows freshly updated.
-                item=deepcopy(item);weights={r.get('weight_exact') for r in item['rows']}
+                item=deepcopy(item)
+                received={(r.get('weight_exact'),service) for r in item['rows'] for service in ('pickup','delivery') if r.get(service) is not None}
                 for row in prior.get('rows',[]):
-                    if row.get('weight_exact') is None or row['weight_exact'] in weights:continue
+                    if row.get('weight_exact') is None:continue
+                    row=deepcopy(row)
+                    for service in ('pickup','delivery'):
+                        if (row['weight_exact'],service) in received:row.pop(service,None)
+                    if all(row.get(service) is None for service in ('pickup','delivery')):continue
                     proof={k:v for k,v in prior.items() if k in {'captured_at','source_file','sha256','source_url','conditions','tax_basis'}}
                     item['rows'].append({**row,'saved_source':row.get('saved_source') or proof})
             e._robust_json_write(p,{**prior,**item,**meta,'company':company,'city':city,

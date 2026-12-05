@@ -1,0 +1,14 @@
+.env
+.env.*
+*.env
+runtime/
+runtime-*/
+**/__pycache__/
+**/*.pyc
+.venv/
+venv/
+.git/
+node_modules/
+tests/
+*.log
+*.zip

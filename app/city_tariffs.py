@@ -162,7 +162,7 @@ def collect(company,city):
     from .network import download
     if company not in {'Werner','Главтрасса','ДЛ','Возовоз'}:
         from .city_sources import collect as current_city
-        result,meta,raw,ext=current_city(company,city)
+        result,meta,raw,ext=current_city(company,city,should_stop=lambda:bool(_STOP.get(city) and _STOP[city].is_set()))
         digest=hashlib.sha256(raw).hexdigest();source=e.RUNTIME_DIR/'city'/'files'/(digest+'.'+ext)
         data_store.write_bytes(source,raw) if data_store.managed(source) else data_store._atomic_bytes(source,raw)
         return {**result,**meta,'source_file':source.name,'sha256':digest,'uploaded':False}

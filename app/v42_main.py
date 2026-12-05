@@ -21,7 +21,7 @@ from .v42_collectors import collect_selected, LOG_PATH
 from .cities import city_names, main_cities, MAIN_ORIGINS
 from .tariff_model import tariff_value, tariff_unit, is_rate_profile
 
-VERSION="66.0"
+VERSION="66.1"
 PORT=8423
 STATIC_DIR=BASE_DIR/"static"
 SETTINGS_PATH=RUNTIME_DIR/"settings.json"
@@ -657,12 +657,12 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
         content=export_bytes(origin,destination,_companies(companies),live_only=live_only,
                              include_imports=include_imports,all_loaded=all_loaded)
         return Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition":"attachment; filename=tariffs_v660_customer.xlsx"})
+                        headers={"Content-Disposition":"attachment; filename=tariffs_v661_customer.xlsx"})
     origin,destination=_validate_route(origin,destination); selected=_companies(companies)
     packs=route_packs(origin,destination)
     if not include_imports:packs=(packs[0],packs[1],{})
     rows=matrix(origin,destination,selected,packs=packs)
-    wb=Workbook(); ws=wb.active; ws.title="Тарифы"; ws.append(["Маршрут",f"{origin} → {destination}"]); ws.append(["Версия",VERSION]); ws.append(["Режим","До 50 кг и МИН — ₽ за отправку; от 100 кг — опубликованная ставка ₽/кг"]); ws.append([])
+    wb=Workbook(); ws=wb.active; ws.title="Тарифы"; ws.append(["Маршрут",f"{origin} → {destination}"]); ws.append(["Версия",VERSION]); ws.append(["Режим","До 50 кг и МИН — ₽ за отправку; от 100 кг — ₽/кг. Расчётные цены отмечены в примечаниях и на листе «Источники»."]); ws.append([])
     ws.append(["Диапазон","Тип","Ед."]+[COMPANY_LABELS[c] for c in selected])
     for row in rows:
         p=row["profile"]; row_per_kg=is_rate_profile(p); unit="₽/кг" if row_per_kg else "₽"; vals=[]
@@ -675,11 +675,17 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
             elif item.get("price_is_minimum"):vals.append(None)
             else:vals.append(None)
         ws.append([p["range_weight"],"Минимум" if p.get("is_minimum_profile") else "Ставка за кг" if row_per_kg else "За отправку",unit]+vals)
+        from openpyxl.comments import Comment
+        for column,item in enumerate(row['items'],4):
+            if ws.cell(ws.max_row,column).value is not None and item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':
+                ws.cell(ws.max_row,column).comment=Comment('Расчётная цена за кг. '+str(item.get('calculation_basis') or '')+'\nПолучено: '+str(item.get('captured_at') or '')+'\nИсточник: '+str(item.get('source_url') or ''),'Источник тарифа')
     audit=wb.create_sheet('Источники')
     audit.append(['Компания','Диапазон','Источник данных','Получено / импортировано','Официальный URL','Расчёт','Ошибка онлайн-обновления','Имя файла пользователя','Дата в документе','SHA256','Страница / строка','Условия НДС'])
     for row in rows:
         for item in row['items']:
-            audit.append([item['company_label'],row['profile']['range_weight'],'Введено вручную' if item.get('manual') else 'Файл пользователя' if item.get('uploaded') else 'LIVE' if item.get('online') else 'LAST GOOD' if item.get('price') is not None else 'Нет данных',
+            status='Введено вручную' if item.get('manual') else 'Файл пользователя' if item.get('uploaded') else 'LIVE' if item.get('online') else 'LAST GOOD' if item.get('price') is not None else 'Нет данных'
+            if item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':status+=' · расчётная цена за кг'
+            audit.append([item['company_label'],row['profile']['range_weight'],status,
                           item.get('captured_at'),item.get('source_url'),item.get('calculation_basis'),item.get('refresh_error'),item.get('original_filename'),item.get('document_date'),item.get('sha256'),str(item.get('source_page') or item.get('source_row') or ''),item.get('tax_basis') or 'Не определены; см. оригинал'])
     audit.freeze_panes='A2'
     # User-provided file names and remote error strings are text, never Excel formulas.
@@ -719,7 +725,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
             cell.alignment=Alignment(wrap_text=True,vertical='center')
         audit.row_dimensions[1].height=42;audit.auto_filter.ref=audit.dimensions
     ws.freeze_panes="D6"; out=BytesIO(); wb.save(out)
-    disposition='attachment; filename=tariffs_v660_matrix.xlsx'
+    disposition='attachment; filename=tariffs_v661_matrix.xlsx'
     if layout=='route':
         from urllib.parse import quote as urlquote
         stamp=datetime.now().strftime('%Y-%m-%d_%H-%M-%S')

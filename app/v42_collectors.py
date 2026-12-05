@@ -1371,7 +1371,7 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
                 return finish(c,vals,meta)
             if c=='Байкал Сервис':
                 from .baikal import collect as collect_baikal
-                vals,meta=collect_baikal(origin,destination,profile_ids=([p['id'] for p in COMMON_PROFILES if p['weight_kg']<=50 and not p.get('is_minimum_profile')] if document_cache.active() else None),should_stop=should_stop,timeout=15 if document_cache.active() else 45)
+                vals,meta=collect_baikal(origin,destination,should_stop=should_stop,timeout=15 if document_cache.active() else 45)
                 return finish(c,vals,meta)
             if c=='КИТ':
                 vals,meta=collect_kit(origin,destination)

@@ -74,7 +74,7 @@ class BaikalParser(unittest.TestCase):
     def test_heavy_weight_is_multiple_standard_pieces(self):
         fields = request(20000)
         self.assertEqual(fields['cargo[summarycargo][units]'], '20')
-        self.assertEqual(fields['cargo[summarycargo][volume]'], '100.0')
+        self.assertEqual(fields['cargo[summarycargo][volume]'], '72.0')
         self.assertFalse(any('pickup' in k or 'delivery' in k or 'services' in k for k in fields))
 
 
@@ -165,8 +165,11 @@ class BaikalCollection(unittest.TestCase):
             self.assertEqual(one['price'], 1100); self.assertTrue(one['online'])
             minimum = e.quote('Байкал Сервис', 'Москва', 'Санкт-Петербург', 'min')
             self.assertEqual(minimum['price'], 1001)
-            # A quotient must never impersonate a published weight tariff.
-            self.assertIsNone(tariff_value(one, e.PROFILE_BY_ID['w100']))
+            # v66.1: customer approved disclosed calculated quotes. A quotient
+            # still never impersonates the carrier's published weight tariff.
+            self.assertIsNone(one['published_rate_per_kg'])
+            self.assertEqual(tariff_value(one, e.PROFILE_BY_ID['w100']), 11)
+            self.assertEqual(one['rate_basis'], 'calculated_intercity_total_divided_by_weight')
             FakeSession.fail_weight = 1
             result = col.collect_selected(['Байкал Сервис'], 'Москва', 'Санкт-Петербург', full_grid=True)
             self.assertFalse(result[0]['ok'])
