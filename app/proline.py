@@ -61,7 +61,7 @@ def collect(origin,destination,profile_id='w100', *, profile_ids=None):
             def receive(chunk):
                 if len(body)+len(chunk)>MAX_BYTES:raise ValueError('Пролайн: ответ слишком большой')
                 body.extend(chunk)
-            response=session.request(method,target,timeout=min(25,remaining),verify=True,allow_redirects=False,
+            response=session.request(method,target,timeout=document_cache.bounded_timeout(min(25,remaining)),verify=True,allow_redirects=False,
                                      content_callback=receive,**kwargs)
             reply=Download(bytes(body),response.url,'curl-cffi-tls12',response.headers.get('Content-Type',''),response.status_code)
             if 300<=reply.status_code<400:raise ValueError('Пролайн: перенаправление формы; маршрут не подтверждён')

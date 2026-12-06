@@ -217,7 +217,7 @@ def live_path_for(origin: str, destination: str) -> Path:
 def begin_live_attempt(company: str, origin: str, destination: str, profile_id: str | None=None) -> str:
     if company not in COMPANIES: raise KeyError(company)
     attempt_id=f"{datetime.now().strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:8]}"
-    with STATE_LOCK:
+    with _update_lock():
         live=_live_pack(origin,destination)
         meta=live.setdefault("companies",{}).setdefault(company,{})
         meta.update({
@@ -252,7 +252,7 @@ def save_live_update(company: str, origin: str, destination: str, profile_values
                     from . import document_cache
                     st=original.stat()
                     prepared.append(document_cache.once(('stored-source',str(original),st.st_mtime_ns,st.st_size),lambda p=original:data_store.prepare_file(p)))
-    with STATE_LOCK:
+    with _update_lock():
         if not attempt_id and not live_company_state(origin,destination,company).get('current_attempt_id'):
             attempt_id=begin_live_attempt(company,origin,destination)
         live=_live_pack(origin,destination)
@@ -293,7 +293,7 @@ def save_live_update(company: str, origin: str, destination: str, profile_values
         bump_price_revision()
 
 def finish_live_attempt(company: str, origin: str, destination: str, attempt_id: str, *, rows: int, error: str | None=None) -> None:
-    with STATE_LOCK:
+    with _update_lock():
         live=_live_pack(origin,destination)
         meta=live.setdefault("companies",{}).setdefault(company,{})
         # Ignore an obsolete worker finishing after a newer manual refresh started.
@@ -495,15 +495,21 @@ from contextvars import ContextVar
 from contextlib import contextmanager
 _UPDATE=ContextVar('carrier_atomic_update',default=None)
 
+def _update_lock():
+    # Staged values belong to this context alone. Acquiring a PostgreSQL
+    # advisory lock for in-memory begin/save/finish wasted three round trips.
+    from contextlib import nullcontext
+    return nullcontext() if _UPDATE.get() is not None else STATE_LOCK
+
 @contextmanager
 def company_update_session(company,origin,destination):
     from . import cloud_db
     o,d=route_pair(origin,destination)
-    with STATE_LOCK:base=_live_pack(o,d)
+    base=_live_pack(o,d)
     previous_attempt=base.get('companies',{}).get(company,{}).get('current_attempt_id')
     token=_UPDATE.set({'route':(o,d),'live':base,'dirty':False})
     try:
-        yield
+        yield _UPDATE.get()
     finally:
         staged=_UPDATE.get();_UPDATE.reset(token)
         if staged['dirty']:

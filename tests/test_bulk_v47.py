@@ -92,7 +92,7 @@ class BulkCollection(unittest.TestCase):
     def test_pause_resume_checkpoints_and_route_busy_conflict(self):
         entered=threading.Event();release=threading.Event();calls=[]
         def collect(companies,o,d,*args,**kwargs):
-            calls.append((o,d));entered.set();release.wait(5)
+            calls.extend((o,d,c) for c in companies);entered.set();release.wait(5)
             return self.collector(companies,o,d,*args,**kwargs)
         m=self.manager(collect)
         with patch('app.excel_export.export_bytes',return_value=b'test export'):
@@ -100,9 +100,9 @@ class BulkCollection(unittest.TestCase):
             with self.assertRaises(b.BusyError):m.start('reference')
             self.assertEqual(m.pause(job['job_id'])['status'],'pausing')
             release.set();m.worker.join(10)
-            paused=m.status();self.assertEqual(paused['status'],'paused');self.assertEqual(paused['completed_checks'],17)
+            paused=m.status();self.assertEqual(paused['status'],'paused');self.assertGreaterEqual(paused['completed_checks'],1);self.assertLessEqual(paused['completed_checks'],7)
             m.resume(job['job_id']);done=self.finished(m)
-            self.assertEqual(done['completed_checks'],34);self.assertEqual(len(calls),2)
+            self.assertEqual(done['completed_checks'],34);self.assertEqual(len(calls),34);self.assertEqual(len(set(calls)),34)
         with patch.object(m,'route_busy',return_value=True):
             with self.assertRaises(b.BusyError):m.start('origins',['Казань'],['Уфа'])
     def test_restart_preserves_successful_carriers_and_only_resumes_unfinished(self):
@@ -138,17 +138,18 @@ class BulkCollection(unittest.TestCase):
             received.append(list(companies));output=[]
             for c in companies:
                 if first[0] and c=='ДЛ':
+                    first[0]=False
                     aid=e.begin_live_attempt(c,o,d);e.finish_live_attempt(c,o,d,aid,rows=0,error='offline')
                     result={'company':c,'ok':False,'rows':0,'message':'offline'}
                 else:result=self.save(c,o,d,{pid:{'kind':'exact','price':max(700,e.PROFILE_BY_ID[pid]['weight_kg']*22),'rate_per_kg':22} for pid in b.WEIGHTS})
                 output.append(result);on_progress(result)
-            first[0]=False;return output
+            return output
         m=self.manager(collector)
         with patch('app.excel_export.export_bytes',return_value=b'test'):
             m.start('origins',['Казань'],['Уфа']);job=self.finished(m)
             self.assertEqual(job['outcomes'],{'complete':16,'failed':1})
             m.resume(job['job_id'],retry=True);job=self.finished(m)
-        self.assertEqual(received[1],['ДЛ']);self.assertEqual(job['outcomes'],{'complete':17})
+        self.assertEqual(received[17:],[['ДЛ']]);self.assertEqual(job['outcomes'],{'complete':17})
     def test_api_validates_requests_downloads_and_blocks_overlapping_route_refresh(self):
         m=self.manager();client=TestClient(main.app)
         with patch.object(main,'BULK',m),patch.object(m,'_launch'):
@@ -169,7 +170,7 @@ class CalculatorGrid(unittest.TestCase):
     def test_lower_bound_is_fetched_once_and_is_not_copied_to_all_weights(self):
         from app.v42_collectors import _collect_calculator_grid
         with patch('app.v42_collectors._collect_live_calculator',return_value=({'w001':{'kind':'lower_bound','price':600}}, {'source_url':'https://example.invalid'})) as calc:
-            values,meta=_collect_calculator_grid('Байкал Сервис','Казань','Уфа')
+            values,meta=_collect_calculator_grid('ДЛ','Казань','Уфа')
         self.assertEqual(calc.call_count,1);self.assertEqual(set(values),{'min'})
         self.assertEqual(values['min']['kind'],'lower_bound');self.assertTrue(meta['partial_errors'])
     def test_exact_grid_requests_each_control_weight_without_scaling(self):

@@ -42,7 +42,7 @@ def parse_template(raw,filename,company,city):
 
 def parse_docx(raw,company,city):
     from xml.etree import ElementTree as ET
-    from .city_sources import horizontal,result,clean
+    from .city_sources import horizontal,result,clean,service_scope
     ns={'w':'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
     with checked_zip(raw) as z:
         if 'word/document.xml' not in z.namelist():raise ValueError('Это не документ DOCX')
@@ -55,7 +55,7 @@ def parse_docx(raw,company,city):
                 context=txt;city_context=bool(re.search(city_pattern(city),txt,re.I))
         elif child.tag.endswith('}tbl') and city_context:
             rr=[[clean(' '.join(n.text or '' for n in c.findall('.//w:t',ns))) for c in tr.findall('w:tc',ns)] for tr in child.findall('w:tr',ns)]
-            try:rows=horizontal(rr,r'Цена за весь груз,?\s*руб\.?|Забор/доставка|Стоимость.*руб.*')
+            try:rows=horizontal(rr,r'Цена за весь груз,?\s*руб\.?|Забор/доставка|Стоимость.*руб.*',scope=service_scope(context+' '+txt),basis=context)
             except ValueError:continue
             found.append(result(rows,context))
     if len(found)!=1:raise ValueError('DOCX: не найдена однозначная городская таблица. Используйте шаблон Excel.')

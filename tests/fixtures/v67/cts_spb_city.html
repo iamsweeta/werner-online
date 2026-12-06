@@ -1,0 +1,1589 @@
+<!-- 1796508009 --><html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Тарифы экспедирование</title>
+    <link rel="shortcut icon" href="/favicon.ico"/>
+    <link rel="stylesheet" href="/dist/css/menu.css?v=7">
+    <link rel="stylesheet" href="/dist/css/top_menu.css?v=8">
+    <link rel="stylesheet" href="/dist/css/semantic.min.css">
+    <link rel="stylesheet" href="/dist/css/main.css?v=7">
+    
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.10.2/jquery.min.js" type="text/javascript"
+            charset="utf-8"></script>
+    <link rel="stylesheet" href="/dist/css/odometer.css?v=7"/>
+    <script src="/dist/js/jquery-scrollto.js?v=7"></script>
+    <script src="/dist/js/odometer.js?v=7"></script>
+    <script src="/dist/js/semantic.min.js"></script>
+    <script src="/dist/js/main.js?v=9"></script>
+  <!-- Yandex.Metrika counter --> <script type="text/javascript" > (function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)}; m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)}) (window, document, "script", "https://mc.yandex.ru/metrika/tag.js", "ym"); ym(39443185, "init", { clickmap:true, trackLinks:true, accurateTrackBounce:true, webvisor:true, trackHash:true }); </script> <noscript><div><img src="https://mc.yandex.ru/watch/39443185" style="position:absolute; left:-9999px;" alt="" /></div></noscript> <!-- /Yandex.Metrika counter -->  <script src="/dist/js/classie.js?v=7"></script>
+    <script src="/dist/js/parallax.min.js?v=7"></script>
+    <style>
+        @media screen and (max-width: 1023px) {
+            .umbrella_button, .snow_footer {
+                display: none !important;
+            }
+        }
+
+        .ui.top.menu._top_menu {
+            max-inline-size: 1236px;
+            /* Keep the legacy left edge on wide screens; use the space to its right for the cabinet. */
+            margin-inline-start: clamp(0px, (100% - 1024px) / 2, 100% - 1236px);
+            flex-wrap: wrap;
+        }
+
+        ._top_menu.ui.menu > .right.menu {
+            /* Keep the contacts in place after shortening the phone label. */
+            inline-size: min(711px, 100%);
+            flex: 0 0 auto;
+            flex-wrap: wrap;
+        }
+
+        ._top_menu.ui.menu > .right.menu > .item { max-inline-size: 100%; }
+
+        ._top_menu .cabinet-text-link {
+            display: inline-block;
+            padding-block: .55em;
+            color: #fff;
+            font-weight: 600;
+            text-shadow: 0 1px 2px rgba(47, 22, 0, .5);
+        }
+
+        .cabinet-text-link > span {
+            text-decoration: underline;
+            text-underline-offset: .25em;
+        }
+
+        ._top_menu .cabinet-text-link:hover { color: #fff; }
+        .cabinet-text-link:hover > span { text-decoration-thickness: 2px; }
+
+        ._top_menu .cabinet-text-link:focus-visible {
+            color: #fff;
+            outline: 2px solid #fff;
+            outline-offset: 4px;
+        }
+
+        @media (max-width: 767px) {
+            ._top_menu.ui.menu > .right.menu > .header-action {
+                flex-basis: 100%;
+                margin-inline-start: 0;
+            }
+        }
+
+        .main_dimmer {
+            height: 100vh !important;
+            width: 100vw !important;
+            left: 0 !important;
+            position: fixed !important;
+            top: 0 !important;
+        }
+
+                .st-menu, .st-pusher {
+            background-color: rgba(253, 126, 20, 0.85) !important;
+        }
+
+                .main_dimmer {
+            background-color: rgba(253, 126, 20, 1) !important;
+        }
+
+        #snow {
+            pointer-events: none;
+            position: fixed;
+            top: 0;
+            left: -10vw;
+            z-index: 100;
+        }
+
+        .st-content {
+            background-image: url(/dist/img/bg7.jpg);
+            background-repeat: no-repeat;
+            background-size: cover;
+        }
+
+        #mainTable .ui.table th {
+            padding: 10px 5px;
+        }
+
+        .logo_1D._bottom_2g, .chatCopyright_3s.__chat_35 {
+            display: none;
+        }
+
+
+    </style>
+</head>
+<body style="max-width: 100vw;max-height: 100vh;overflow: hidden">
+<div id="st-container" class="st-container">
+    <nav class="st-menu st-effect-11" id="menu-11">
+        <h2>Меню</h2>
+        <ul>
+            <li><a href="/"><i class="icon calculator"></i>Калькулятор</a></li>
+            <li><a href="/prices"><i class="icon ruble"></i>Тарифы</a></li>
+            <li><a href="/autsorsing_logistiki"><i class="icon dropbox"></i>Складские услуги</a></li>
+            <li><a href="/filials"><i class="icon map"></i>Филиалы</a></li>
+            <li><a href="/contacts"><i class="icon phone"></i>Контакты</a></li>
+            <li><a href="/documents"><i class="icon file excel outline"></i>Документы</a></li>
+            <li><a href="/epd/"><i class="icon file outline"></i>Гайд по ЭПД</a></li>
+            <li><a href="/about"><i class="icon info"></i> О нас</a></li>
+        </ul>
+    </nav>
+
+    <div class="st-content"><!-- this is the wrapper for the content -->
+        <div class="st-content-inner"><!-- extra div for emulating position:fixed of the menu -->
+
+            <div class="st-pusher" style="max-width: 100vw;overflow: hidden">
+                <div class="ui modal waybill_info small">
+  <i class="close icon"></i>
+  <div class="header">
+    Отслеживание перевозки грузов
+  </div>
+  <div class="content">
+    <div class="ui form">
+      <div class="fields">
+        <div class="field">
+          <label style="color: rgba(0,0,0,.87)">Номер накладной</label>
+          <input onchange="WaybillInfo.request()" name="waybill" placeholder="С000012345678">
+        </div>
+        <div class="field">
+          <label>Найти</label>
+          <div onclick="WaybillInfo.request()" class="ui button teal">Найти</div>
+        </div>
+      </div>
+      <div class="ui error message">
+        <p></p>
+      </div>
+    </div>
+    <div class="info"></div>
+  </div>
+</div>
+<script>
+    var WaybillInfo = {
+        btn: $('.waybill_info .button'),
+        errorBlock: $('.waybill_info .error.message'),
+        infoBlock: $('.waybill_info .info'),
+        input: $('.waybill_info input'),
+        request() {
+            if (this.btn.hasClass('loading')) return;
+            this.btn.addClass('loading')
+            this.errorBlock.removeClass('visible');
+            this.infoBlock.fadeOut(0);
+            let number = this.input.val();
+            let url = `https://ctsp.cts-group.ru/waybillInfo?number=${number}`;
+            $.ajax({
+                url: url,
+                type: "POST",
+                success(data) {
+                    WaybillInfo.btn.removeClass('loading')
+                    if (!data.success) return WaybillInfo.error(data.error);
+                    else WaybillInfo.infoBlock.html(WaybillInfo.render(data.response)).fadeIn(300);
+                    $('.waybill_info').modal('refresh');
+                },
+                error() {
+                    WaybillInfo.btn.removeClass('loading')
+                    WaybillInfo.error('Не удалось загрузить информация, попробуйте позже.')
+                    $('.waybill_info').modal('refresh');
+                }
+            });
+        },
+        error(message) {
+            this.errorBlock.find('p').html(message);
+            this.errorBlock.addClass('visible');
+        },
+        render(data) {
+            let steps = '';
+            data.steps.forEach(step => {
+                steps += `<div class="${step.class} step">
+          <i class="${step.icon} icon"></i>
+          <div class="content">
+            <div class="title">${step.title}</div>
+            <div ${step.date_visible ? 'style="color: rgba(0,0,0,.87);"' : ''} class="description">${step.date}</div>
+          </div>
+        </div>`
+            })
+            return `<div class="ui message" style="color: rgba(0,0,0,.87) !important;">
+        <div class="header">
+          Маршрут следования
+        </div>
+        <p style="text-transform: capitalize">${data.city_from} - ${data.city_to}</p>
+        <p>Мест: ${data.items}, Вес: ${data.weight} кг, Объём: ${data.volume} м<sup>3</sup></p>
+      </div>
+      <div class="ui steps vertical">
+        ${steps}
+      </div>`;
+        }
+    }
+    $('.waybill_info').modal({
+        onHidden: () => {
+            WaybillInfo.errorBlock.removeClass('visible');
+            WaybillInfo.infoBlock.fadeOut(0);
+            WaybillInfo.input.val('');
+        }
+    });
+</script>
+<div class="ui modal phone_back">
+  <i class="close icon"></i>
+
+  <div class="header">
+    Оставьте свой номер и мы Вам перезвоним
+  </div>
+  <div class="image content">
+    <form class="ui form" style="width: 80%" id="orderphone">
+      <div class="field">
+        <label>Номер телефона</label>
+          <input type="hidden" name="page" value="Аутсорсинг логистики"/>
+        <div class="ui labeled input">
+          <div class="ui label">
+            +7
+          </div>
+          <input maxlength="10" onkeypress='return event.charCode >= 48 && event.charCode <= 57'
+                  name="phone" type="tel" placeholder="(xxx) xxx - xx - xx">
+        </div>
+      </div>
+      <div class="field">
+        <label>Дополнительно</label>
+        <textarea
+          placeholder="Укажите здесь дополнительную информацию (Добавочный номер, удобное время для звонка и т.д.)"
+          rows="3" name="text" style=""></textarea>
+      </div>
+      <button class="ui basic button submit">
+        <i class="phone icon"></i>
+        Заказать
+      </button>
+        <p style="color: rgba(0,0,0,.6)">Нажимая заказать, вы даёте согласие на <a href="/doc/agreement_cts.pdf" target="_blank">обработку персональных данных</a></p>
+      <div class="ui error message"></div>
+    </form>
+  </div>
+
+</div>
+<div class="ui basic modal order_contacts">
+  <i class="close icon"></i>
+
+  <div class="header">
+    Контактные данные
+  </div>
+  <div class="image content">
+    <form class="ui form" style="width: 80%">
+      <div class="field">
+        <div class="two fields">
+          <div class="field">
+            <label>Номер телефона</label>
+            <input type="tel" name="phone" placeholder="Номер телефона">
+          </div>
+          <div class="field">
+            <label>Почта</label>
+            <input type="text" name="email" placeholder="Почта">
+          </div>
+        </div>
+        <div class="field">
+          <label>Дополнительно</label>
+          <textarea
+            placeholder="Укажите здесь дополнительную информацию (Добавочный номер, удобное время для звонка и т.д.)"
+            rows="2" name="text"></textarea>
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="actions">
+    <div class="ui basic inverted button" onclick="create_order();">
+      <i class="dropbox icon"></i>
+      Заказать
+    </div>
+  </div>
+</div>
+
+<div class="ui basic modal sbor">
+  <i class="close icon"></i>
+
+  <div class="header">
+    <span>Заказ сбора груза</span>
+  </div>
+  <div class="image content">
+    <form class="ui form" style="width: 80%" id="ordersbor">
+      <div class="field">
+        <div class="two fields">
+          <div class="field">
+            <label>Город сбора</label>
+
+            <div class="ui fluid search selection dropdown" style="float: left; ">
+              <input type="hidden" name="city">
+              <i class="dropdown icon"></i>
+
+              <div class="default text">Город сбора</div>
+              <div class="menu">
+                                      <div class="item" data-value="1">Москва</div>                    <div class="item" data-value="2">Санкт-Петербург</div>                    <div class="item" data-value="3">Великий Новгород</div>                    <div class="item" data-value="4">Волгоград</div>                    <div class="item" data-value="5">Екатеринбург</div>                    <div class="item" data-value="6">Иркутск</div>                    <div class="item" data-value="7">Казань</div>                    <div class="item" data-value="8">Калининград</div>                    <div class="item" data-value="9">Краснодар</div>                    <div class="item" data-value="11">Мурманск</div>                    <div class="item" data-value="12">Оренбург</div>                    <div class="item" data-value="13">Псков</div>                    <div class="item" data-value="14">Самара</div>                    <div class="item" data-value="15">Советский</div>                    <div class="item" data-value="16">Тверь</div>                    <div class="item" data-value="17">Уфа</div>                    <div class="item" data-value="19">Великие Луки</div>                    <div class="item" data-value="20">Новосибирск</div>                    <div class="item" data-value="21">Омск</div>                    <div class="item" data-value="22">Сочи</div>                    <div class="item" data-value="23">Кемерово</div>                    <div class="item" data-value="24">Тюмень</div>                    <div class="item" data-value="26">Ростов-на-Дону</div>                    <div class="item" data-value="27">Тольятти</div>                    <div class="item" data-value="31">Анапа</div>                    <div class="item" data-value="33">Ангарск</div>                    <div class="item" data-value="35">Армавир</div>                    <div class="item" data-value="38">Архангельск</div>                    <div class="item" data-value="39">Астрахань</div>                    <div class="item" data-value="41">Ачинск</div>                    <div class="item" data-value="42">Балаково</div>                    <div class="item" data-value="46">Белгород</div>                    <div class="item" data-value="51">Бийск</div>                    <div class="item" data-value="52">Биробиджан</div>                    <div class="item" data-value="53">Благовещенск</div>                    <div class="item" data-value="54">Братск</div>                    <div class="item" data-value="55">Брянск</div>                    <div class="item" data-value="56">Бугульма</div>                    <div class="item" data-value="63">Владивосток</div>                    <div class="item" data-value="64">Владикавказ</div>                    <div class="item" data-value="65">Владимир</div>                    <div class="item" data-value="67">Волжский</div>                    <div class="item" data-value="68">Вологда</div>                    <div class="item" data-value="69">Воркута</div>                    <div class="item" data-value="70">Воронеж</div>                    <div class="item" data-value="74">Геленджик</div>                    <div class="item" data-value="75">Глазов</div>                    <div class="item" data-value="78">Димитровград</div>                    <div class="item" data-value="81">Елец</div>                    <div class="item" data-value="86">Златоуст</div>                    <div class="item" data-value="87">Иваново</div>                    <div class="item" data-value="88">Ижевск</div>                    <div class="item" data-value="90">Йошкар - Ола</div>                    <div class="item" data-value="91">Калуга</div>                    <div class="item" data-value="100">Кинешма</div>                    <div class="item" data-value="101">Киров</div>                    <div class="item" data-value="104">Когалым</div>                    <div class="item" data-value="105">Комсомольск на Амуре</div>                    <div class="item" data-value="109">Кострома</div>                    <div class="item" data-value="112">Кузнецк</div>                    <div class="item" data-value="116">Курган</div>                    <div class="item" data-value="117">Курск</div>                    <div class="item" data-value="118">Кызыл</div>                    <div class="item" data-value="119">Лабытнанги</div>                    <div class="item" data-value="122">Липецк</div>                    <div class="item" data-value="124">Магнитогорск</div>                    <div class="item" data-value="125">Майкоп</div>                    <div class="item" data-value="126">Махачкала</div>                    <div class="item" data-value="129">Миасс</div>                    <div class="item" data-value="139">Набережные Челны</div>                    <div class="item" data-value="141">Нальчик</div>                    <div class="item" data-value="142">Находка</div>                    <div class="item" data-value="145">Нерюнгри</div>                    <div class="item" data-value="146">Нижневартовск</div>                    <div class="item" data-value="147">Нижний Новгород</div>                    <div class="item" data-value="148">Нижний Тагил</div>                    <div class="item" data-value="150">Новокузнецк</div>                    <div class="item" data-value="151">Новороссийск</div>                    <div class="item" data-value="154">Новый Уренгой</div>                    <div class="item" data-value="155">Ноябрьск</div>                    <div class="item" data-value="156">Нягань</div>                    <div class="item" data-value="161">Орел</div>                    <div class="item" data-value="162">Орск</div>                    <div class="item" data-value="164">Пенза</div>                    <div class="item" data-value="166">Пермь</div>                    <div class="item" data-value="167">Петрозаводск</div>                    <div class="item" data-value="168">Петропавловск-Камчатский</div>                    <div class="item" data-value="169">Печора</div>                    <div class="item" data-value="173">Пятигорск</div>                    <div class="item" data-value="179">Рыбинск</div>                    <div class="item" data-value="180">Рязань</div>                    <div class="item" data-value="181">Салават</div>                    <div class="item" data-value="182">Саранск</div>                    <div class="item" data-value="183">Сарапул</div>                    <div class="item" data-value="184">Саратов</div>                    <div class="item" data-value="186">Северобайкальск</div>                    <div class="item" data-value="187">Северодвинск</div>                    <div class="item" data-value="188">Соликамск</div>                    <div class="item" data-value="192">Смоленск</div>                    <div class="item" data-value="195">Ставрополь</div>                    <div class="item" data-value="196">Старый Оскол</div>                    <div class="item" data-value="197">Стерлитамак</div>                    <div class="item" data-value="198">Сургут</div>                    <div class="item" data-value="199">Сызрань</div>                    <div class="item" data-value="200">Сыктывкар</div>                    <div class="item" data-value="202">Таганрог</div>                    <div class="item" data-value="204">Тамбов</div>                    <div class="item" data-value="209">Томск</div>                    <div class="item" data-value="211">Тула</div>                    <div class="item" data-value="212">Тында</div>                    <div class="item" data-value="215">Улан-Удэ</div>                    <div class="item" data-value="216">Ульяновск</div>                    <div class="item" data-value="217">Усинск</div>                    <div class="item" data-value="219">Уссурийск</div>                    <div class="item" data-value="222">Ухта</div>                    <div class="item" data-value="223">Хабаровск</div>                    <div class="item" data-value="224">Ханты-Мансийск</div>                    <div class="item" data-value="225">Чебоксары</div>                    <div class="item" data-value="226">Челябинск</div>                    <div class="item" data-value="227">Череповец</div>                    <div class="item" data-value="229">Чита</div>                    <div class="item" data-value="231">Шахты</div>                    <div class="item" data-value="233">Элиста</div>                    <div class="item" data-value="234">Южно-Сахалинск</div>                    <div class="item" data-value="235">Якутск</div>                    <div class="item" data-value="238">Ярославль</div>                    <div class="item" data-value="239">Абакан</div>                    <div class="item" data-value="240">Буденовск</div>                    <div class="item" data-value="241">Иркутск (ж/д)</div>                    <div class="item" data-value="242">Барнаул</div>                    <div class="item" data-value="243">Севастополь</div>                    <div class="item" data-value="244">Красноярск (ж/д)</div>                    <div class="item" data-value="248">Урай</div>                    <div class="item" data-value="249">Симферополь</div>                    <div class="item" data-value="250">Атырау</div>                    <div class="item" data-value="251">Дербент</div>                    <div class="item" data-value="252">Нефтеюганск</div>                    <div class="item" data-value="253">Хасавюрт</div>                    <div class="item" data-value="254">Ялта</div>                    <div class="item" data-value="255">Феодосия</div>                    <div class="item" data-value="256">Керчь</div>              </div>
+            </div>
+          </div>
+          <div class="field">
+            <label>Номер телефона для связи</label>
+
+            <div class="ui labeled input">
+              <div class="ui label">
+                +7
+              </div>
+              <input type="tel" maxlength="10"
+                     onkeypress='return event.charCode >= 48 && event.charCode <= 57' name="phone"
+                     placeholder="Номер телефона">
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label>Дополнительно</label>
+          <textarea
+            placeholder="Укажите здесь дополнительную информацию (Добавочный номер, удобное время для звонка и т.д.)"
+            rows="3" name="text"></textarea>
+        </div>
+      </div>
+      <button class="ui basic inverted button">
+        <i class="dropbox icon"></i>
+        Заказать
+      </button>
+      <div class="ui error message"></div>
+    </form>
+  </div>
+
+</div>
+
+<div class="ui modal modal_success">
+  <i class="close icon"></i>
+
+  <div class="header">
+    <i class="checkmark icon"></i><span>Заказ звонка</span>
+  </div>
+  <div class="actions">
+    <div class="ui buttons">
+      <div class="ui teal button" onclick="$('.modal_success').modal('hide')">
+        Хорошо
+      </div>
+    </div>
+  </div>
+</div>                <!--                        -->                <div class="ui top menu _top_menu" style="background: transparent;">
+                        <a href="/" class="header item _logo">
+                            CTS Group
+                        </a>
+
+                        <div class="ui item">
+                            <button class="ui active basic button" style="padding:.71428571em 0"
+                                    data-effect="st-effect-11"
+                                    id="left-menu-trigger">
+                                <i class="icon bars"></i>
+                                Меню
+                            </button>
+                        </div>
+
+
+                        <div class="ui item">
+
+                            <div class="ui fluid search selection dropdown" id="top_dropdown"
+                                 style="border: 1px solid white;background: none !important;color:white;width: 180px;">
+                                <input type="hidden">
+                                <i class="dropdown icon"></i>
+
+                                <div class="default text">Город</div>
+                                <div class="menu">
+                                                                            <div class="item"
+                                             data-value="1">Москва</div>                                        <div class="item"
+                                             data-value="2">Санкт-Петербург</div>                                        <div class="item"
+                                             data-value="19">Великие Луки</div>                                        <div class="item"
+                                             data-value="3">Великий Новгород</div>                                        <div class="item"
+                                             data-value="5">Екатеринбург</div>                                        <div class="item"
+                                             data-value="88">Ижевск</div>                                        <div class="item"
+                                             data-value="7">Казань</div>                                        <div class="item"
+                                             data-value="8">Калининград</div>                                        <div class="item"
+                                             data-value="257">Калининград (паром)</div>                                        <div class="item"
+                                             data-value="256">Керчь</div>                                        <div class="item"
+                                             data-value="9">Краснодар</div>                                        <div class="item"
+                                             data-value="124">Магнитогорск</div>                                        <div class="item"
+                                             data-value="11">Мурманск</div>                                        <div class="item"
+                                             data-value="12">Оренбург</div>                                        <div class="item"
+                                             data-value="166">Пермь</div>                                        <div class="item"
+                                             data-value="13">Псков</div>                                        <div class="item"
+                                             data-value="26">Ростов-на-Дону</div>                                        <div class="item"
+                                             data-value="14">Самара</div>                                        <div class="item"
+                                             data-value="243">Севастополь</div>                                        <div class="item"
+                                             data-value="249">Симферополь</div>                                        <div class="item"
+                                             data-value="16">Тверь</div>                                        <div class="item"
+                                             data-value="17">Уфа</div>                                        <div class="item"
+                                             data-value="255">Феодосия</div>                                        <div class="item"
+                                             data-value="254">Ялта</div>                                </div>
+                            </div>
+                        </div>
+                        <div class="right menu">
+                            <div class="ui item">
+                                <table class="table menu_table"
+                                       style="color:white;background: transparent;border: none">
+                                    <tbody>
+                                    <tr>
+                                        <td><i class="mail icon"></i></td>
+                                        <td><a class="a_white" style="margin-left: 5px;" target="_blank"
+                                               href="mailto:info@cts-group.ru">info@cts-group.ru</a>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td><i class="phone icon"></i></td>
+                                        <td style="color:white !important;">8 (495) 23-12345</td>
+                                    </tr>
+                                    <tr>
+                                        <td><i class="phone icon"></i></td>
+                                        <td><a style="color:white !important;" href="tel:+78003004911">8 (800) 30-04-911</a></td>
+                                    </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="ui item header-action">
+                                <div class="ui buttons">
+                                    <a class="ui inverted button" href="/sbor">
+                                        <i class="truck icon"></i>
+                                        Заказать сбор
+                                    </a>
+                                </div>
+                            </div>
+                                                        <div class="ui item header-action">
+                                <a class="cabinet-text-link" href="/account">
+                                    <i class="user icon" aria-hidden="true"></i><span>Личный кабинет</span>
+                                </a>
+                            </div>
+                        </div>
+                </div>
+                <div class="wrapper" style="max-width: 1024px;margin: auto;">
+                    <div class="ui segment inverted _main_segment">
+                        <!--                        <div class="ui active inverted loader "></div>-->
+                        <div class="ui active dimmer main_dimmer">
+                            <div class="ui large text loader main_loader"></div>
+                        </div>
+                        <div class="ui middle aligned grid" style="min-height:75%;">
+                            <div class="page column" style="max-width: 900px">
+                                <style>
+    .ui.table {
+        color: black;
+    }
+
+    .ui.table th {
+        padding: 10px 10px;
+    }
+
+    .with_border {
+        border-top: 1px solid rgba(34, 36, 38, .2) !important;
+        border-left: 1px solid rgba(34, 36, 38, .2) !important;
+    }
+
+    .ui.celled.table tr td, .ui.celled.table tr th {
+        border-left: 1px solid rgba(34, 36, 38, .2);
+    }
+
+    .ui.table tr td {
+        border-top: 1px solid rgba(34, 36, 38, .2);
+    }
+
+    .ui.table td {
+        padding: .6em;
+    }
+</style>
+<link rel="stylesheet" type="text/css" href="/dist/css/datatables.min.css"/>
+<script type="text/javascript" src="/dist/js/datatables.min.js"></script>
+<h2 class="ui header page_title">Тарифы на экспедирование</h2>
+
+<form class="ui form  center aligned" method="get" style="padding: 20px" id="prices" action="/expedition">
+  <div class="ui two item menu" style="">
+    <a class="item" href="/prices">Междугородние</a>
+    <a class="active item" href="/expedition">Экспедирование</a>
+  </div>
+  <div class="two fields">
+    <div class="eight wide field">
+      <label>Выберите город</label>
+
+      <div class="ui fluid search selection action dropdown" id="price_from" style="float: left; ">
+
+        <input type="hidden" name="city">
+        <i class="dropdown icon"></i>
+
+        <div class="default text">Выберите город</div>
+        <div class="menu">
+                          <div class="item" data-value="1">Москва</div>              <div class="item" data-value="13">Псков</div>              <div class="item" data-value="16">Тверь</div>              <div class="item" data-value="17">Уфа</div>              <div class="item" data-value="19">Великие Луки</div>              <div class="item" data-value="2">Санкт-Петербург</div>              <div class="item" data-value="256">Керчь</div>              <div class="item" data-value="3">Великий Новгород</div>              <div class="item" data-value="9">Краснодар</div>              <div class="item" data-value="101">Киров</div>              <div class="item" data-value="11">Мурманск</div>              <div class="item" data-value="12">Оренбург</div>              <div class="item" data-value="124">Магнитогорск</div>              <div class="item" data-value="14">Самара</div>              <div class="item" data-value="15">Советский</div>              <div class="item" data-value="164">Пенза</div>              <div class="item" data-value="166">Пермь</div>              <div class="item" data-value="195">Ставрополь</div>              <div class="item" data-value="200">Сыктывкар</div>              <div class="item" data-value="222">Ухта</div>              <div class="item" data-value="243">Севастополь</div>              <div class="item" data-value="249">Симферополь</div>              <div class="item" data-value="254">Ялта</div>              <div class="item" data-value="255">Феодосия</div>              <div class="item" data-value="26">Ростов-на-Дону</div>              <div class="item" data-value="5">Екатеринбург</div>              <div class="item" data-value="6">Иркутск</div>              <div class="item" data-value="7">Казань</div>              <div class="item" data-value="8">Калининград</div>              <div class="item" data-value="88">Ижевск</div>        </div>
+      </div>
+    </div>
+    <div class="eight wide field">
+      <button style="margin-top: 23px;background: #FF4E00;width:100%;height:38px;" class="ui blue button submit">
+        <i class="check icon"></i>
+        Показать тарифы
+      </button>
+    </div>
+  </div>
+
+
+  <!--            <button class="ui submit button">Показать тарифы</button>-->
+            <h2 style="color:white">Тарифы на перевозку груза по городу Санкт-Петербург</h2><a href="//cts-group.ru/doc/СПБ экспед без НДС 17.08.26.doc" target="_blank" class="ui labeled icon button" style="background:#FF4E00;color:white;margin-bottom: 20px">
+                    <i class="download icon"></i>
+                    Скачать
+                </a>
+                  <table id="mainTable" style="display: none">
+            <tr>
+              <td>
+                <table align="left" cellpadding="0" cellspacing="0" border="0" class="ui table celled">
+                  <tr>
+                    <th rowspan="2"> Вес ( в кг.)</th>
+                    <th style="min-width: 100px" rowspan="2"> Объем <br/>( в м<sup>3</sup> )</th>
+                    <th colspan="3" height="50px">
+                      <nobr> Габариты в</nobr>
+                      <br/>
+                      <nobr>метрах (max)</nobr>
+                    </th>
+                    <th rowspan="2"> Евро Паллет</th>
+                    <th rowspan="2"> Тариф (в пределах города)</th>
+                    <th rowspan="2"> руб/км <br/> за городом (до 20 км)</th>
+                                                                <th rowspan="2"> Доп-ная точка погрузки *</th>
+                    <th rowspan="2"> Норма погрузки <br/>(в часах) **</th>
+                    <th rowspan="2"> Сверх нормы погрузки (руб/час) **</th>
+                  </tr>
+
+                  <tr>
+                    <th widtd="20px" class="with_border"> Д</th>
+                    <th widtd="20px" class="with_border"> Ш</th>
+                    <th widtd="20px" class="with_border"> В</th>
+                  </tr>
+
+
+                                          <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 1                              до 50 </nobr>
+                          </div>
+                        </td>
+                        <td> до 0.20</td>
+                        <td> 0.5</td>
+                        <td> 0.5</td>
+                        <td>0.5</td>
+                        <td></td>
+                        <td>860.00</td>
+                        <td>21.00</td>
+                        <td>550.00</td>
+                                                  <td>0.5</td>
+                        <td>550.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 51                              до 100 </nobr>
+                          </div>
+                        </td>
+                        <td> до 0.40</td>
+                        <td> 1.5</td>
+                        <td> 0.9</td>
+                        <td>1.0</td>
+                        <td> 1</td>
+                        <td>1150.00</td>
+                        <td>21.00</td>
+                        <td>550.00</td>
+                                                  <td>0.5</td>
+                        <td>550.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 101                              до 300 </nobr>
+                          </div>
+                        </td>
+                        <td> до 1.20</td>
+                        <td> 1.5</td>
+                        <td> 1.0</td>
+                        <td>1.0</td>
+                        <td>1</td>
+                        <td>1450.00</td>
+                        <td>22.00</td>
+                        <td>550.00</td>
+                                                  <td>0.5</td>
+                        <td>550.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 301                              до 500 </nobr>
+                          </div>
+                        </td>
+                        <td> до 2.00</td>
+                        <td> 2.0</td>
+                        <td> 1.5</td>
+                        <td>1.5</td>
+                        <td>2</td>
+                        <td>2000.00</td>
+                        <td>22.00</td>
+                        <td>550.00</td>
+                                                  <td>0.5</td>
+                        <td>550.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 501                              до 800 </nobr>
+                          </div>
+                        </td>
+                        <td> до 3.20</td>
+                        <td> 3.0</td>
+                        <td> 1.8</td>
+                        <td>1.8</td>
+                        <td>3</td>
+                        <td>2450.00</td>
+                        <td>28.00</td>
+                        <td>550.00</td>
+                                                  <td>0.5</td>
+                        <td>550.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 801                              до 1000 </nobr>
+                          </div>
+                        </td>
+                        <td> до 4.00</td>
+                        <td> 3.0</td>
+                        <td> 1.8</td>
+                        <td>1.8</td>
+                        <td>3</td>
+                        <td>2600.00</td>
+                        <td>28.00</td>
+                        <td>800.00</td>
+                                                  <td>0.5</td>
+                        <td>800.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 1001                              до 1200 </nobr>
+                          </div>
+                        </td>
+                        <td> до 4.80</td>
+                        <td> 3.0</td>
+                        <td> 1.8</td>
+                        <td>1.8</td>
+                        <td>3</td>
+                        <td>3050.00</td>
+                        <td>28.00</td>
+                        <td>800.00</td>
+                                                  <td>1.0</td>
+                        <td>800.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 1201                              до 1500 </nobr>
+                          </div>
+                        </td>
+                        <td> до 6.00</td>
+                        <td> 3.0</td>
+                        <td> 2.0</td>
+                        <td>2.0</td>
+                        <td>4</td>
+                        <td>3600.00</td>
+                        <td>28.00</td>
+                        <td>800.00</td>
+                                                  <td>1.0</td>
+                        <td>800.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 1501                              до 2000 </nobr>
+                          </div>
+                        </td>
+                        <td> до 8.00</td>
+                        <td> 4.0</td>
+                        <td> 2.0</td>
+                        <td>2.0</td>
+                        <td>4</td>
+                        <td>4550.00</td>
+                        <td>28.00</td>
+                        <td>800.00</td>
+                                                  <td>1.5</td>
+                        <td>800.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 2001                              до 3000 </nobr>
+                          </div>
+                        </td>
+                        <td> до 15.00</td>
+                        <td> 5.0</td>
+                        <td> 2.0</td>
+                        <td>2.0</td>
+                        <td>7</td>
+                        <td>6600.00</td>
+                        <td>34.00</td>
+                        <td>900.00</td>
+                                                  <td>1.5</td>
+                        <td>900.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 3001                              до 5000 </nobr>
+                          </div>
+                        </td>
+                        <td> до 25.00</td>
+                        <td> 5.0</td>
+                        <td> 2.2</td>
+                        <td>2.1</td>
+                        <td>10</td>
+                        <td>8100.00</td>
+                        <td>38.00</td>
+                        <td>900.00</td>
+                                                  <td>1.5</td>
+                        <td>900.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 5001                              до 6000 </nobr>
+                          </div>
+                        </td>
+                        <td> до 40.00</td>
+                        <td> 7.0</td>
+                        <td> 2.4</td>
+                        <td>2.5</td>
+                        <td>15</td>
+                        <td>10400.00</td>
+                        <td>43.00</td>
+                        <td>1200.00</td>
+                                                  <td>2</td>
+                        <td>1200.00</td>
+                        <td></td>
+                      </tr>
+
+                                              <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                          onmouseout=this.style.backgroundColor='#FFFFFF'>
+                        <td>
+                          <div align=left>
+                            <nobr> от 6001                              до 7000 </nobr>
+                          </div>
+                        </td>
+                        <td> до 45.00</td>
+                        <td> 7.2</td>
+                        <td> 2.4</td>
+                        <td>2.5</td>
+                        <td>18</td>
+                        <td>12500.00</td>
+                        <td>43.00</td>
+                        <td>1500.00</td>
+                                                  <td>2</td>
+                        <td>1500.00</td>
+                        <td></td>
+                      </tr>
+
+                        
+                  <tr bgcolor='#FFFFFF' onmouseover=this.style.backgroundColor='#FEECE2';
+                      onmouseout=this.style.backgroundColor='#FFFFFF'>
+                    <td>
+                      <div align="left">от 7001 кг</div>
+                    </td>
+                    <td colspan="11" align="center">
+                      <div align="center"> Цена договорная</div>
+                    </td>
+                  </tr>
+                </table>
+
+
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <table style="background: white;margin-top: 20px;padding: 10px" align="left" cellpadding="0"
+                       cellspacing="0" border="0">
+                  <tr>
+                    <td>
+
+                        <fieldset class='fieldset4'>
+<legend> Примечание </legend><!-- [if gte mso 9]><xml>
+ <o:OfficeDocumentSettings>
+  <o:RelyOnVML/>
+  <o:AllowPNG/>
+ </o:OfficeDocumentSettings>
+</xml><![endif]--><!-- [if gte mso 9]><xml>
+ <w:WordDocument>
+  <w:View>Normal</w:View>
+  <w:Zoom>0</w:Zoom>
+  <w:TrackMoves/>
+  <w:TrackFormatting/>
+  <w:PunctuationKerning/>
+  <w:ValidateAgainstSchemas/>
+  <w:SaveIfXMLInvalid>false</w:SaveIfXMLInvalid>
+  <w:IgnoreMixedContent>false</w:IgnoreMixedContent>
+  <w:AlwaysShowPlaceholderText>false</w:AlwaysShowPlaceholderText>
+  <w:DoNotPromoteQF/>
+  <w:LidThemeOther>RU</w:LidThemeOther>
+  <w:LidThemeAsian>X-NONE</w:LidThemeAsian>
+  <w:LidThemeComplexScript>X-NONE</w:LidThemeComplexScript>
+  <w:Compatibility>
+   <w:BreakWrappedTables/>
+   <w:SnapToGridInCell/>
+   <w:WrapTextWithPunct/>
+   <w:UseAsianBreakRules/>
+   <w:DontGrowAutofit/>
+   <w:SplitPgBreakAndParaMark/>
+   <w:EnableOpenTypeKerning/>
+   <w:DontFlipMirrorIndents/>
+   <w:OverrideTableStyleHps/>
+  </w:Compatibility>
+  <m:mathPr>
+   <m:mathFont m:val="Cambria Math"/>
+   <m:brkBin m:val="before"/>
+   <m:brkBinSub m:val="--"/>
+   <m:smallFrac m:val="off"/>
+   <m:dispDef/>
+   <m:lMargin m:val="0"/>
+   <m:rMargin m:val="0"/>
+   <m:defJc m:val="centerGroup"/>
+   <m:wrapIndent m:val="1440"/>
+   <m:intLim m:val="subSup"/>
+   <m:naryLim m:val="undOvr"/>
+  </m:mathPr></w:WordDocument>
+</xml><![endif]--><!-- [if gte mso 9]><xml>
+ <w:LatentStyles DefLockedState="false" DefUnhideWhenUsed="true"
+  DefSemiHidden="true" DefQFormat="false" DefPriority="99"
+  LatentStyleCount="267">
+  <w:LsdException Locked="false" Priority="0" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Normal"/>
+  <w:LsdException Locked="false" Priority="9" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="heading 1"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 2"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 3"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 4"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 5"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 6"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 7"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 8"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 9"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 1"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 2"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 3"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 4"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 5"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 6"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 7"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 8"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 9"/>
+  <w:LsdException Locked="false" Priority="35" QFormat="true" Name="caption"/>
+  <w:LsdException Locked="false" Priority="10" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Title"/>
+  <w:LsdException Locked="false" Priority="1" Name="Default Paragraph Font"/>
+  <w:LsdException Locked="false" Priority="0" Name="Body Text"/>
+  <w:LsdException Locked="false" Priority="11" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Subtitle"/>
+  <w:LsdException Locked="false" Priority="22" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Strong"/>
+  <w:LsdException Locked="false" Priority="20" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Emphasis"/>
+  <w:LsdException Locked="false" Priority="59" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Table Grid"/>
+  <w:LsdException Locked="false" UnhideWhenUsed="false" Name="Placeholder Text"/>
+  <w:LsdException Locked="false" Priority="1" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="No Spacing"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 1"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 1"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 1"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 1"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 1"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 1"/>
+  <w:LsdException Locked="false" UnhideWhenUsed="false" Name="Revision"/>
+  <w:LsdException Locked="false" Priority="34" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="List Paragraph"/>
+  <w:LsdException Locked="false" Priority="29" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Quote"/>
+  <w:LsdException Locked="false" Priority="30" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Intense Quote"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 1"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 1"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 1"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 1"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 1"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 1"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 1"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 1"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 2"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 2"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 2"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 2"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 2"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 2"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 2"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 2"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 2"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 2"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 2"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 2"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 2"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 2"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 3"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 3"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 3"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 3"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 3"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 3"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 3"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 3"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 3"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 3"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 3"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 3"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 3"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 3"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 4"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 4"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 4"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 4"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 4"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 4"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 4"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 4"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 4"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 4"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 4"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 4"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 4"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 4"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 5"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 5"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 5"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 5"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 5"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 5"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 5"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 5"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 5"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 5"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 5"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 5"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 5"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 5"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 6"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 6"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 6"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 6"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 6"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 6"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 6"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 6"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 6"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 6"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 6"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 6"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 6"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 6"/>
+  <w:LsdException Locked="false" Priority="19" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Subtle Emphasis"/>
+  <w:LsdException Locked="false" Priority="21" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Intense Emphasis"/>
+  <w:LsdException Locked="false" Priority="31" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Subtle Reference"/>
+  <w:LsdException Locked="false" Priority="32" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Intense Reference"/>
+  <w:LsdException Locked="false" Priority="33" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Book Title"/>
+  <w:LsdException Locked="false" Priority="37" Name="Bibliography"/>
+  <w:LsdException Locked="false" Priority="39" QFormat="true" Name="TOC Heading"/>
+ </w:LatentStyles>
+</xml><![endif]--><!-- [if gte mso 10]>
+<style>
+ /* Style Definitions */
+ table.MsoNormalTable
+	{mso-style-name:"Обычная таблица";
+	mso-tstyle-rowband-size:0;
+	mso-tstyle-colband-size:0;
+	mso-style-noshow:yes;
+	mso-style-priority:99;
+	mso-style-parent:"";
+	mso-padding-alt:0cm 5.4pt 0cm 5.4pt;
+	mso-para-margin-top:0cm;
+	mso-para-margin-right:0cm;
+	mso-para-margin-bottom:8.0pt;
+	mso-para-margin-left:0cm;
+	line-height:107%;
+	mso-pagination:widow-orphan;
+	font-size:11.0pt;
+	font-family:"Calibri","sans-serif";
+	mso-ascii-font-family:Calibri;
+	mso-ascii-theme-font:minor-latin;
+	mso-hansi-font-family:Calibri;
+	mso-hansi-theme-font:minor-latin;
+	mso-fareast-language:EN-US;}
+</style>
+<![endif]-->
+<p style="text-align: right;">&nbsp;</p>
+<p>&nbsp;<!-- [if gte mso 9]><xml>
+ <o:OfficeDocumentSettings>
+  <o:TargetScreenSize>800x600</o:TargetScreenSize>
+ </o:OfficeDocumentSettings>
+</xml><![endif]--><!-- [if gte mso 9]><xml>
+ <w:WordDocument>
+  <w:View>Normal</w:View>
+  <w:Zoom>0</w:Zoom>
+  <w:TrackMoves/>
+  <w:TrackFormatting/>
+  <w:PunctuationKerning/>
+  <w:ValidateAgainstSchemas/>
+  <w:SaveIfXMLInvalid>false</w:SaveIfXMLInvalid>
+  <w:IgnoreMixedContent>false</w:IgnoreMixedContent>
+  <w:AlwaysShowPlaceholderText>false</w:AlwaysShowPlaceholderText>
+  <w:DoNotPromoteQF/>
+  <w:LidThemeOther>RU</w:LidThemeOther>
+  <w:LidThemeAsian>X-NONE</w:LidThemeAsian>
+  <w:LidThemeComplexScript>X-NONE</w:LidThemeComplexScript>
+  <w:Compatibility>
+   <w:BreakWrappedTables/>
+   <w:SnapToGridInCell/>
+   <w:WrapTextWithPunct/>
+   <w:UseAsianBreakRules/>
+   <w:DontGrowAutofit/>
+   <w:SplitPgBreakAndParaMark/>
+   <w:EnableOpenTypeKerning/>
+   <w:DontFlipMirrorIndents/>
+   <w:OverrideTableStyleHps/>
+  </w:Compatibility>
+  <w:BrowserLevel>MicrosoftInternetExplorer4</w:BrowserLevel>
+  <m:mathPr>
+   <m:mathFont m:val="Cambria Math"/>
+   <m:brkBin m:val="before"/>
+   <m:brkBinSub m:val="--"/>
+   <m:smallFrac m:val="off"/>
+   <m:dispDef/>
+   <m:lMargin m:val="0"/>
+   <m:rMargin m:val="0"/>
+   <m:defJc m:val="centerGroup"/>
+   <m:wrapIndent m:val="1440"/>
+   <m:intLim m:val="subSup"/>
+   <m:naryLim m:val="undOvr"/>
+  </m:mathPr></w:WordDocument>
+</xml><![endif]--><!-- [if gte mso 9]><xml>
+ <w:LatentStyles DefLockedState="false" DefUnhideWhenUsed="true"
+  DefSemiHidden="true" DefQFormat="false" DefPriority="99"
+  LatentStyleCount="267">
+  <w:LsdException Locked="false" Priority="0" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Normal"/>
+  <w:LsdException Locked="false" Priority="9" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="heading 1"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 2"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 3"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 4"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 5"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 6"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 7"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 8"/>
+  <w:LsdException Locked="false" Priority="9" QFormat="true" Name="heading 9"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 1"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 2"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 3"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 4"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 5"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 6"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 7"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 8"/>
+  <w:LsdException Locked="false" Priority="39" Name="toc 9"/>
+  <w:LsdException Locked="false" Priority="35" QFormat="true" Name="caption"/>
+  <w:LsdException Locked="false" Priority="10" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Title"/>
+  <w:LsdException Locked="false" Priority="0" Name="Default Paragraph Font"/>
+  <w:LsdException Locked="false" Priority="11" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Subtitle"/>
+  <w:LsdException Locked="false" Priority="22" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Strong"/>
+  <w:LsdException Locked="false" Priority="20" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Emphasis"/>
+  <w:LsdException Locked="false" Priority="59" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Table Grid"/>
+  <w:LsdException Locked="false" UnhideWhenUsed="false" Name="Placeholder Text"/>
+  <w:LsdException Locked="false" Priority="1" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="No Spacing"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 1"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 1"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 1"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 1"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 1"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 1"/>
+  <w:LsdException Locked="false" UnhideWhenUsed="false" Name="Revision"/>
+  <w:LsdException Locked="false" Priority="34" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="List Paragraph"/>
+  <w:LsdException Locked="false" Priority="29" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Quote"/>
+  <w:LsdException Locked="false" Priority="30" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Intense Quote"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 1"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 1"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 1"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 1"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 1"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 1"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 1"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 1"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 2"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 2"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 2"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 2"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 2"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 2"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 2"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 2"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 2"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 2"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 2"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 2"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 2"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 2"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 3"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 3"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 3"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 3"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 3"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 3"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 3"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 3"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 3"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 3"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 3"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 3"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 3"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 3"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 4"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 4"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 4"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 4"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 4"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 4"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 4"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 4"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 4"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 4"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 4"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 4"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 4"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 4"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 5"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 5"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 5"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 5"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 5"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 5"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 5"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 5"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 5"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 5"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 5"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 5"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 5"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 5"/>
+  <w:LsdException Locked="false" Priority="60" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Shading Accent 6"/>
+  <w:LsdException Locked="false" Priority="61" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light List Accent 6"/>
+  <w:LsdException Locked="false" Priority="62" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Light Grid Accent 6"/>
+  <w:LsdException Locked="false" Priority="63" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 1 Accent 6"/>
+  <w:LsdException Locked="false" Priority="64" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Shading 2 Accent 6"/>
+  <w:LsdException Locked="false" Priority="65" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 1 Accent 6"/>
+  <w:LsdException Locked="false" Priority="66" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium List 2 Accent 6"/>
+  <w:LsdException Locked="false" Priority="67" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 1 Accent 6"/>
+  <w:LsdException Locked="false" Priority="68" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 2 Accent 6"/>
+  <w:LsdException Locked="false" Priority="69" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Medium Grid 3 Accent 6"/>
+  <w:LsdException Locked="false" Priority="70" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Dark List Accent 6"/>
+  <w:LsdException Locked="false" Priority="71" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Shading Accent 6"/>
+  <w:LsdException Locked="false" Priority="72" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful List Accent 6"/>
+  <w:LsdException Locked="false" Priority="73" SemiHidden="false"
+   UnhideWhenUsed="false" Name="Colorful Grid Accent 6"/>
+  <w:LsdException Locked="false" Priority="19" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Subtle Emphasis"/>
+  <w:LsdException Locked="false" Priority="21" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Intense Emphasis"/>
+  <w:LsdException Locked="false" Priority="31" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Subtle Reference"/>
+  <w:LsdException Locked="false" Priority="32" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Intense Reference"/>
+  <w:LsdException Locked="false" Priority="33" SemiHidden="false"
+   UnhideWhenUsed="false" QFormat="true" Name="Book Title"/>
+  <w:LsdException Locked="false" Priority="37" Name="Bibliography"/>
+  <w:LsdException Locked="false" Priority="39" QFormat="true" Name="TOC Heading"/>
+ </w:LatentStyles>
+</xml><![endif]--><!-- [if gte mso 10]>
+<style>
+ /* Style Definitions */
+ table.MsoNormalTable
+	{mso-style-name:"Обычная таблица";
+	mso-tstyle-rowband-size:0;
+	mso-tstyle-colband-size:0;
+	mso-style-noshow:yes;
+	mso-style-priority:99;
+	mso-style-parent:"";
+	mso-padding-alt:0cm 5.4pt 0cm 5.4pt;
+	mso-para-margin:0cm;
+	mso-para-margin-bottom:.0001pt;
+	mso-pagination:widow-orphan;
+	font-size:10.0pt;
+	font-family:"Times New Roman","serif";}
+</style>
+<![endif]--></p>
+<p class="MsoNormal"><strong style="mso-bidi-font-weight: normal;"><span style="font-size: 9.0pt;">1. Данные тарифы указаны без НДС.</span></strong></p>
+<p><strong style="mso-bidi-font-weight: normal;"><span style="font-size: 9.0pt;">2. Заявки на сбор/доставку груза принимаются с 9:00 до 18:00. Заявки, поступившие до 16:00,<span style="mso-spacerun: yes;">&nbsp; </span>исполняются на следующий день.<br /> 3.</span></strong><span style="font-size: 9.0pt;"> <strong style="mso-bidi-font-weight: normal;">В случае отказа от услуги в момент прибытия а/м к отправителю, клиент оплачивает<span style="mso-spacerun: yes;">&nbsp; </span>100 % стоимости услуги, согласно заявленным параметрам груза. В случае отказа от услуги до подачи а/м в день ее выполнения, клиент оплачивает 50% от стоимости услуги, согласно заявленным параметрам груза.<span style="mso-tab-count: 1;">&nbsp;&nbsp;&nbsp;&nbsp; </span><br /> 4. Стоимость срочных заявок (сбор в день подачи заявки) рассчитывается индивидуально.<span style="mso-tab-count: 5;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></strong></span></p>
+<p class="MsoNormal"><strong style="mso-bidi-font-weight: normal;"><span style="font-size: 9.0pt;">5. Если фактическое количество груза меньше заявленного, клиент оплачивает доставку согласно заявленным параметрам груза. Если фактическое количество груза больше заявленного, клиент оплачивает<span style="mso-spacerun: yes;">&nbsp; </span>доставку согласно фактическим параметрам груза.<span style="mso-spacerun: yes;">&nbsp; </span>Если фактическое количество груза больше заявленного, Экспедитор оставляет за собой право отказаться от приемки данного груза, а Клиент обязан оплатить стоимость холостого прогона а/м согласно заявленным параметрам груза.<span style="mso-tab-count: 3;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span><br /> 6. Стоимость услуги определяется из расчёта по большему параметру груза, указанному в таблице: вес, объем, габариты.<span style="mso-tab-count: 1;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span><span style="mso-tab-count: 1;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span><br /> 7. При выезде за КАД свыше 30 км - сумма перевозки увеличивается на 10%, при выезде за КАД свыше 50 км - сумма рассчитывается индивидуально.<span style="mso-tab-count: 2;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span><br /> 8. При подаче автомобиля к определенному времени общая стоимость увеличивается <span style="mso-spacerun: yes;">&nbsp;</span>на 30%.<br /> 9. Стоимость растентовки а/м: боковая, верхняя &ndash; 2500 руб.; подача а/м с гидроботром - +2000 руб. к общей стоимости. <br /> 10. Автоэкспедирование по Санкт-Петербургу от отправителя до получателя день в день рассчитывается индивидуально.</span></strong></p>
+<p class="MsoNormal"><strong style="mso-bidi-font-weight: normal;"><span style="font-size: 9.0pt; font-family: 'Times New Roman','serif'; mso-fareast-font-family: 'Times New Roman'; mso-ansi-language: RU; mso-fareast-language: RU; mso-bidi-language: AR-SA;">11. При отсутствии бесплатного въезда или парковки на территории Клиента, с Заказчика взымается сумма за оплату въезда/парковки.<br style="mso-special-character: line-break;" /> <br style="mso-special-character: line-break;" /> </span></strong></p></fieldset>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+
+          <script>
+      $(document).ready(function () {
+          $('table').css('width', '100%');
+          $('.wrapper').css('max-width', '100%');
+          $('.page').css('max-width', '90%');
+          $('.top.menu').css('max-width', '1024px');
+          // $('form').css('max-width', '900px');
+          $('form').css('margin', 'auto');
+          $('.top.menu').css('margin', 'auto');
+          $('#price_from').dropdown('set selected', '2');
+          $('#mainTable').fadeIn(100);
+          $('.ui .dropdown').dropdown({message: {noResults: 'Город не найден'}});
+      });
+  </script>                            </div>
+                        </div>
+                    </div>
+                    <div class="ui segment inverted footer">
+                        © 2026 CTS-GROUP
+                        <div class="ui horizontal inverted list">
+                            <a href="/prices" class="item">
+                                Тарифы
+                            </a>
+                            <a href="/" class="item">
+                                Калькулятор
+                            </a>
+                            <a href="/contacts" class="item">
+                                Контакты
+                            </a>
+                            <a href="/documents" class="item">
+                                Документы
+                            </a>
+                            <a href="/epd/" class="item">
+                                ЭПД
+                            </a>
+                            <a href="/about" class="item">
+                                О нас
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+    <script src="/dist/js/menu.js?v=7"></script><script src="/dist/js/cons.js?v=7"></script>
+<script>
+    var snow = localStorage.getItem('snow');
+    if (snow !== undefined && snow == 0) {
+        $('.umbrella_button .inverted').html('<i class="sun icon"></i>Снег');
+    } else {
+        $('.umbrella_button .inverted').html('<i class="umbrella icon"></i>Зонтик');
+    }
+</script>
+<script>
+        (function () {
+        [].slice.call(document.querySelectorAll('.menu')).forEach(function (menu) {
+            var menuItems = menu.querySelectorAll('.menu__link'),
+                setCurrent = function (ev) {
+                    ev.preventDefault();
+
+                    var item = ev.target.parentNode; // li
+
+                    // return if already current
+                    if (classie.has(item, 'menu__item--current')) {
+                        return false;
+                    }
+                    // remove current
+                    classie.remove(menu.querySelector('.menu__item--current'), 'menu__item--current');
+                    // set current
+                    classie.add(item, 'menu__item--current');
+                };
+
+            [].slice.call(menuItems).forEach(function (el) {
+                el.addEventListener('click', setCurrent);
+            });
+        });
+
+        [].slice.call(document.querySelectorAll('.link-copy')).forEach(function (link) {
+            link.setAttribute('data-clipboard-text', location.protocol + '//' + location.host + location.pathname + '#' + link.parentNode.id);
+            new Clipboard(link);
+            link.addEventListener('click', function () {
+                classie.add(link, 'link-copy--animate');
+                setTimeout(function () {
+                    classie.remove(link, 'link-copy--animate');
+                }, 300);
+            });
+        });
+    })(window);
+    </script>
+<script>
+    $(document).ready(function () {
+        $('#top_dropdown').dropdown('set selected', '1');
+        $('#top_dropdown').dropdown({
+            onChange: function (value) {
+                console.log('changing city');
+                sendReq('changefilial', 'filial=' + value, function () {
+                    location.reload()
+                });
+            },
+            message: {noResults: 'Филиал не найден'}
+        });
+        $('.ui.modal .dropdown').dropdown();
+    });
+</script>
+</body>
+</html>

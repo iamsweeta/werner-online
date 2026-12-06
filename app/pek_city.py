@@ -84,6 +84,7 @@ def parse_reply(data, weight, cargo):
     if not prices:
         raise UnpublishedTariff('ПЭК: забор и доставка для этого веса не рассчитаны. Межгород не используется вместо городского тарифа.')
     return {'weight': f'{weight:g} кг', 'weight_exact': weight, **prices,
+            'service_scope':'separate','service_basis':'Отдельные ответы take (забор) и deliver (доставка) официального API ПЭК',
             'volume': f'{cargo["volume"]:g} м³',
             'dimensions': f'{cargo["units"]} мест; до 1000 кг на место',
             'area': '; '.join(x for x in details if x)}
@@ -101,7 +102,8 @@ class PublicClient:
         self.session.close()
 
     def get(self, url, params=None):
-        with self.session.get(url, params=params, timeout=self.timeout, verify=True,
+        from .document_cache import bounded_timeout
+        with self.session.get(url, params=params, timeout=bounded_timeout(self.timeout), verify=True,
                               allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
                 raise RuntimeError(f'ПЭК: официальный API недоступен (HTTP {response.status_code}). Ранее сохранённые цены остаются доступны. Можно применить городской прайс из файла.')
@@ -153,6 +155,9 @@ def collect_city(city, profile_ids=None, *, should_stop=None):
                     errors.append(f'{p["label"]}: получена только одна из услуг забора/доставки.')
             except UnpublishedTariff as exc:
                 errors.append(f'{p["label"]}: {exc}')
+                # Invalid city/route parameters cannot be fixed by submitting
+                # the same unsupported calculation 27 more times.
+                if 'отклонил параметры' in str(exc):break
             except Exception as exc:
                 if not rows:
                     raise

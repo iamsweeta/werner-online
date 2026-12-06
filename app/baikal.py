@@ -112,7 +112,8 @@ class PublicClient:
 
     def _request(self, method, path, *, is_json=True, page_redirects=0, **kwargs):
         # No redirects to logins, TLS exceptions, CAPTCHA solvers or retry storms.
-        with self.session.request(method, BASE + path, timeout=self.timeout,
+        from .document_cache import bounded_timeout
+        with self.session.request(method, BASE + path, timeout=bounded_timeout(self.timeout),
                                   allow_redirects=False, verify=True, stream=True, **kwargs) as response:
             if method == 'GET' and page_redirects and response.status_code in {301, 302, 303, 307, 308}:
                 target = urlsplit(urljoin(BASE + path, response.headers.get('Location', '')))
@@ -239,6 +240,7 @@ def parse_city_reply(data,fields):
     if not prices:raise UnpublishedTariff('Байкал Сервис: этот вес рассчитывается индивидуально')
     w=float(fields['cargo[summarycargo][weight]'])
     return {'weight':f'{w:g} кг','weight_exact':w,**prices,'volume':fields['cargo[summarycargo][volume]']+' м³',
+            'service_scope':'separate','service_basis':'Отдельные услуги «Забор по городу» и «Доставка по городу» официального калькулятора Байкал Сервис',
             'dimensions':fields['cargo[summarycargo][units]']+' мест; стандартный груз, без негабарита'}
 
 

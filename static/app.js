@@ -168,7 +168,8 @@ function graphSegments(points){
 function updateGraphUnitLabels(){
   const perKg=state.graphScope==='large';
   if(state.workspace==='city'){
-    $('graphDescription').textContent=perKg?'Стоимость в пересчёте на 1 кг, ₽/кг':'Стоимость одного забора или отвоза, ₽';
+    const leg=$('cityService').value==='pickup'?'Забор':'Доставка';
+    $('graphDescription').textContent=perKg?leg+' · расчётная цена, ₽/кг':leg+' · за отправку, ₽';
     $('graphExplainer').textContent='Городской тариф одного участка адрес ↔ терминал. Для масштаба от 100 кг фиксированная сумма делится на контрольный вес; это расчётный показатель, а не опубликованная ставка перевозчика. Ограничения объёма и габаритов сохранены в источнике.';return;
   }
   const derived=perKg&&(state.matrix?.profiles||[]).some(r=>(r.items||[]).some(x=>calculatedWeightRate(x,r.profile)&&visiblePrice(x)));
@@ -473,7 +474,7 @@ async function updateBulkPlan(){
     const plan=await getJSON('/api/bulk/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(bulkBody())});
     if(seq!==bulkState.planSeq)return;
     const n=x=>Number(x).toLocaleString('ru-RU');
-    $('bulkPlan').textContent=`${n(plan.routes)} маршрутов · ${plan.companies} компаний · ${n(plan.checks)} проверок компаний. ${plan.export_parts===1?'Один Excel по образцу.':`ZIP с ${plan.export_parts} файлами Excel по образцу.`} Каждое направление проверяется отдельно; наличие города в справочнике не означает наличие тарифа у каждой компании.`;
+    $('bulkPlan').textContent=`${n(plan.routes)} маршрутов · ${plan.companies} компаний · ${n(plan.checks)} проверок компаний. ${plan.export_parts===1?'Один Excel по образцу.':`ZIP с ${plan.export_parts} файлами Excel по образцу.`} Общие прайсы используются сразу для всех направлений. Доступность цен зависит от перевозчика.`;
     bulkState.planReady=true;
   }catch(e){if(seq===bulkState.planSeq)$('bulkPlan').textContent=e.message;}
   finally{if(seq===bulkState.planSeq)bulkControls();}
@@ -487,10 +488,10 @@ function renderBulk(job){
     $('bulkStatus').textContent='Выберите список маршрутов и создайте Excel из сохранённых цен или обновите прайсы онлайн.';return;
   }
   const labels={queued:'В очереди',running:'Идёт сбор',pausing:'Сохраняю проверки перед остановкой',paused:'Пауза',done:'Проверки завершены',error:'Сбор прерван'};
-  const current=job.current?` Сейчас: ${job.current.origin} → ${job.current.destination}.`:'';
+  const current=job.parallel&&job.status==='running'?' Компании обновляются параллельно.':job.current?` Сейчас: ${job.current.origin} → ${job.current.destination}.`:'';
   const outcomes=job.outcomes||{};
   const exportText=job.export_outdated?' Данные изменились. Пересоберите Excel.':job.export_status==='running'?' Создаётся Excel…':job.export_status==='ready'?' Excel готов.':job.export_status==='error'?' Не удалось создать Excel. Можно повторить выгрузку.':'';
-  $('bulkStatus').textContent=job.mode==='saved'?`${exportingStatus(job)} ${job.message||''}`:`${job.mode==='saved'?'Сбор из текущих данных и прайсов':(labels[job.status]||job.status)}. Маршрутов: ${job.completed_routes}/${job.total_routes}. Проверок компаний: ${job.completed_checks}/${job.total_checks}. Полная сетка: ${outcomes.complete||0}; неполные: ${outcomes.partial||0}; ошибки: ${outcomes.failed||0}; без публичного тарифа: ${outcomes.unavailable||0}. ${outcomes.saved?'Обработано из текущих данных: '+outcomes.saved+'. ':''}${current}${exportText} ${job.message||''}`;
+  $('bulkStatus').textContent=job.mode==='saved'?`${exportingStatus(job)} ${job.message||''}`:`${job.mode==='saved'?'Сбор из текущих данных и прайсов':(labels[job.status]||job.status)}. В списке ${job.total_routes} маршрутов. Проверок компаний: ${job.completed_checks}/${job.total_checks}. Полная сетка: ${outcomes.complete||0}; неполные: ${outcomes.partial||0}; ошибки: ${outcomes.failed||0}; без публичного тарифа: ${outcomes.unavailable||0}. ${outcomes.saved?'Обработано из текущих данных: '+outcomes.saved+'. ':''}${current}${exportText} ${job.pending_checks>0?'Осталось проверок: '+job.pending_checks+'. ':''}${job.message||''}`;
   $('bulkProgress').hidden=false;$('bulkProgress').value=job.percent||0;
   const download=$('bulkDownload');download.hidden=!job.download_url;
   if(job.download_url){download.href=job.download_url;download.textContent=job.total_routes>400?'Скачать Excel-файлы в ZIP':'Скачать большую таблицу';}

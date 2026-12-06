@@ -76,6 +76,11 @@ def values_from_tiers(tiers, *, fixed=(), minimum=None):
     return vals
 
 
+def _tree(raw):
+    from .tariff_documents import html_tree
+    return html_tree(raw)
+
+
 def fetch(company, origin, destination, url, fmt='HTML', referer=None, *, prefer_ranges=False):
     from pathlib import Path
     from .v42_collectors import _bounded_source_download
@@ -89,7 +94,9 @@ def fetch(company, origin, destination, url, fmt='HTML', referer=None, *, prefer
     source = {'id': 'LIVE-' + ident, 'company': company, 'block_title': 'official',
               'url': url, 'reference_url': referer or url, 'document_format': fmt,'prefer_ranges':prefer_ranges,
               'range_chunk_bytes':14000 if company=='Фортуна' else 8000}
-    result = _bounded_source_download(source)
+    # Memoize failed public documents too: a blocked all-city XLSX must not
+    # consume a timeout again for every one of the 254 destinations.
+    result = document_cache.once(('download',key),lambda:_bounded_source_download(source))
     if result.get('status') != 'downloaded':
         raise RuntimeError(result.get('error') or 'Официальный источник не ответил')
     raw = Path(result['path']).read_bytes()
@@ -111,7 +118,7 @@ def fetch(company, origin, destination, url, fmt='HTML', referer=None, *, prefer
 
 
 def discover_price_link(raw, page_url, company):
-    soup = BeautifulSoup(raw, 'lxml')
+    soup = _tree(raw)
     candidates = []
     for a in soup.select('a[href]'):
         url = urljoin(page_url, a['href'])
@@ -199,7 +206,7 @@ def parse_workbook(company, raw, origin, destination):
 
 def parse_bsk_route(raw, origin, destination):
     """Read the official route form, never infer a missing terminal-page row."""
-    soup=BeautifulSoup(raw,'lxml');origin=normalize_city(origin);destination=normalize_city(destination)
+    soup=_tree(raw);origin=normalize_city(origin);destination=normalize_city(destination)
     for ident,city in [('ship_city',origin),('dest_city',destination)]:
         selected=soup.select('#'+ident+' option[selected]')
         if not any(normalize_city(text(x))==city or x.get('value')=='0' for x in selected):
@@ -254,7 +261,7 @@ def parse_bsk_route(raw, origin, destination):
 
 
 def parse_bsk(raw, origin, destination):
-    soup = BeautifulSoup(raw, 'lxml')
+    soup = _tree(raw)
     # The terminal page carries outbound tariffs in its single tariff table.
     if origin not in text(soup.find('h1')):
         raise ValueError('БСК: открыта страница другого терминала')
@@ -280,7 +287,7 @@ def parse_bsk(raw, origin, destination):
 
 
 def parse_fastrans(raw, origin, destination):
-    soup = BeautifulSoup(raw, 'lxml')
+    soup = _tree(raw)
     groups=[g for g in soup.select('.price-table') if [normalize_city(text(x)) for x in g.select('.price-table__location')]==[origin,destination]]
     heading = text(soup.find('h1'))
     if len(groups)>1:raise ValueError('ФастТранс: несколько таблиц выбранного маршрута')
@@ -314,7 +321,7 @@ def parse_fastrans(raw, origin, destination):
 
 def parse_atec(raw, origin, destination):
     require_corridor('АТЭК',origin,destination)
-    soup=BeautifulSoup(raw,'lxml')
+    soup=_tree(raw)
     content=text(soup)
     match=re.search(r'СТОИМОСТЬ МЕЖТЕРМИНАЛЬНОЙ ПЕРЕВОЗКИ (.+?)СТОИМОСТЬ ЭКСПЕДИРОВАНИЯ',content,re.I)
     if not match:raise ValueError('АТЭК: блок межтерминальных тарифов не найден')
@@ -333,7 +340,7 @@ def parse_atec(raw, origin, destination):
 
 def parse_proline(raw, origin, destination):
     require_corridor('Пролайн',origin,destination)
-    soup=BeautifulSoup(raw,'lxml')
+    soup=_tree(raw)
     # Site form maps origin id 2 to form-city-1 (SPB) and id 1 to form-city-2 (Moscow).
     form=soup.select_one('select[name="from-t"]')
     form=form.find_parent('form') if form else None
@@ -357,9 +364,16 @@ def parse_proline(raw, origin, destination):
 
 
 def parse_magic(raw, destination):
-    rows=json.loads(raw.decode('utf-8-sig'))
-    if not isinstance(rows,list):raise ValueError('Мейджик: вместо списка тарифов получен другой ответ')
-    matches=[r for r in rows if normalize_city(text(BeautifulSoup(str(r.get('NAME','')),'lxml'))) == destination]
+    from .tariff_documents import parsed_once
+    def read():
+        rows=json.loads(raw.decode('utf-8-sig'))
+        if not isinstance(rows,list):raise ValueError('Мейджик: вместо списка тарифов получен другой ответ')
+        index={}
+        for row in rows:
+            name=normalize_city(text(BeautifulSoup(str(row.get('NAME','')),'lxml')))
+            index.setdefault(name,[]).append(row)
+        return index
+    matches=parsed_once('magic-destination-index',raw,read).get(destination,[])
     if len(matches)!=1:raise ValueError('Мейджик: строка назначения не подтверждена')
     r=matches[0]
     fixed=[(0,1,number(r['1']['M'])),(1,5,number(r['2']['M']))]
@@ -370,7 +384,7 @@ def parse_magic(raw, destination):
 
 
 def parse_railcontinent(raw, origin, destination):
-    soup=BeautifulSoup(raw,'lxml')
+    soup=_tree(raw)
     aliases={'Москва':r'москва','Санкт-Петербург':r'(?:с[.\s–—-]*петербург|санкт[\s–—-]*петербург|спб)'}
     def city_matches(value,city):return normalize_city(value)==normalize_city(city) or bool(re.fullmatch(aliases.get(city, re.escape(norm(city))),norm(value)))
     section=re.compile(r'^тарифы\s+(из города|в город)\s+(.+?)\s+по\s+(весу|объ[её]му)',re.I)

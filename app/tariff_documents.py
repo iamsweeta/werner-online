@@ -24,6 +24,18 @@ MAX_PAGES = 80
 _SESSION=ContextVar('tariff_document_session',default=None)
 
 
+def parsed_once(kind,raw,reader):
+    cache=_SESSION.get();key=(kind,raw)
+    if cache is None:return reader()
+    if key not in cache:cache[key]=reader()
+    return cache[key]
+
+
+def html_tree(raw):
+    from bs4 import BeautifulSoup
+    return parsed_once('html-dom',raw,lambda:BeautifulSoup(raw,'lxml'))
+
+
 @contextmanager
 def parsing_session(cache=None):
     if _SESSION.get() is not None:

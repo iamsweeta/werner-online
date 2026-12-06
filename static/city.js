@@ -1,4 +1,4 @@
-const cityState={ready:false,seq:0,timer:null,view:null,importSeq:0,importToken:null,importBusy:false,importFiles:[]};
+const cityState={ready:false,seq:0,timer:null,view:null,viewKey:null,failures:0,importSeq:0,importToken:null,importBusy:false,importFiles:[]};
 function configureComparisonContext(name){
   const city=name==='city';
   ['cityFilters','cityScopeNote','cityMessage','cityLibraryDetails'].forEach(id=>$(id).hidden=!city);
@@ -6,6 +6,7 @@ function configureComparisonContext(name){
   $('extendedRoutesToggle').closest('label').hidden=city;
   $('comparisonHeading').textContent=city?'Выберите город':'Выберите направление';
   $('exportButton').textContent=city?'Excel по городу':'Excel маршрута';
+  $('exportButton').disabled=false;
   $('exportButton').title=city?'Отдельный файл: все компании и веса для выбранного города.':'Отдельный файл Excel выбранного маршрута.';
   $('matrixDescription').textContent=city?'До 50 кг — за один забор или отвоз; от 100 кг — стоимость в пересчёте на 1 кг.':'Все контрольные веса маршрута. МИН — минимальная стоимость отправления компании.';
   $('routeStatistics').querySelector('summary').textContent='Статистика и состояние загрузки';
@@ -33,19 +34,39 @@ async function initCity(){
 async function loadCityComparison(){
   if(!cityState.ready||state.workspace!=='city')return;
   clearTimeout(cityState.timer);const seq=++cityState.seq,query=cityQuery();
+  const service=$('cityService').value,key=$('citySelect').value+'|'+service;
+  const direction=service==='pickup'?'Забор: адрес отправителя → терминал.':'Доставка: терминал → адрес получателя.';
+  $('cityScopeNote').textContent=direction+' Перевозка между двумя адресами в эту цену не входит.';
+  if(cityState.viewKey!==key){
+    cityState.viewKey=key;cityState.view=null;state.matrix=null;state.comparison=null;
+    ['matrixBody','mobileMatrixBody','comparisonTable','rateChart','graphLegend','integrationGrid'].forEach(id=>$(id)?.replaceChildren());
+    $('cityMessage').textContent='Загружаю цены выбранной услуги…';
+    $('exportButton').disabled=true;
+  }
   localStorage.setItem('tariff-city-v65',JSON.stringify({city:$('citySelect').value,service:$('cityService').value}));
   try{
     const view=await getJSON('/api/city/view?'+query);
     if(seq!==cityState.seq||state.workspace!=='city')return;
+    if(view.comparison?.service!==service||view.comparison?.city!==$('citySelect').value)throw new Error('Ответ относится к другой услуге или городу. Повторите выбор.');
+    cityState.failures=0;$('exportButton').disabled=false;
     cityState.view=view;renderComparison(view.comparison);renderMatrix(view.matrix);renderTariffGraph(view.matrix);
+    const shared=view.comparison.items.filter(i=>i.price!=null&&i.service_scope==='joint').map(i=>i.company_label);
+    if(shared.length)$('cityScopeNote').textContent+=' Общий тариф забора и доставки: '+shared.join(', ')+'.';
+    const legacy=view.comparison.items.filter(i=>i.price!=null&&i.service_scope==='legacy_unverified').map(i=>i.company_label);
+    if(legacy.length)$('cityScopeNote').textContent+=' Обновите компанию или повторно примените файл для проверки старых цен: '+legacy.join(', ')+'.';
     renderCitySources(view.sources);clearConnectionError();
     const job=view.job||{},busy=['running','pausing'].includes(job.status);
     $('cityMessage').textContent=job.message||'';$('collectButton').disabled=busy;$('collectButton').textContent=busy?'Обновляю…':'Обновить онлайн';
     $('routeStopButton').hidden=!busy;$('routeStopButton').disabled=job.status==='pausing';
     $('citySelect').disabled=busy;$('cityService').disabled=false;
-    if(busy)cityState.timer=setTimeout(loadCityComparison,1600);
+    if(busy)cityState.timer=setTimeout(loadCityComparison,5000);
     if($('cityLibraryDetails').open)loadCityFiles();
-  }catch(e){if(seq===cityState.seq){$('cityMessage').textContent=e.message;$('collectButton').disabled=false;}}
+  }catch(e){if(seq===cityState.seq){$('cityMessage').textContent=e.message;$('collectButton').disabled=false;
+    if(transientServerError(e)){
+      const delay=retryDelay(e,cityState.failures++);
+      cityState.timer=setTimeout(loadCityComparison,delay);
+    }
+  }}
 }
 function renderCitySources(sources){
   $('integrationGrid').innerHTML=sources.map(s=>{const item=cityState.view?.comparison.items.find(x=>x.company===s.id);return `<article class="integration-item"><strong>${escapeHtml(s.label)}</strong>${sourceBlock(item||{})}<button type="button" class="text-button" data-city-retry="${escapeHtml(s.id)}">Обновить компанию</button></article>`;}).join('');

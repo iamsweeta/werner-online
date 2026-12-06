@@ -75,7 +75,8 @@ def parse_fixed_workbook(raw,company,city):
             if not weight or cost is None:continue
             if not re.fullmatch(r'до\s+\d+(?:[.,]\d+)?',weight,re.I):raise ValueError('Изменился весовой заголовок городского прайса')
             result.append({'weight':weight,'volume':clean(volume[col]),'dimensions':clean(dims[col]),
-                'pallets':clean(pallets[col]),'pickup':cost,'delivery':cost,'source_row':i+1,'source_column':col+1})
+                'pallets':clean(pallets[col]),'pickup':cost,'delivery':cost,'source_row':i+1,'source_column':col+1,
+                'service_scope':'joint','service_basis':'Единая таблица «Забор/доставка» в исходном прайсе'})
         if result:matches.append({'rows':result,'sheet':title,'document_date':dated(intro),'tax_basis':tax_basis(intro),
             'conditions':'Забор или доставка — один участок между адресом и терминалом. Все ограничения столбца (вес, объём, габариты и паллеты) учитываются совместно. Въезд в специальные зоны, выезд за город и дополнительные услуги оплачиваются отдельно.'})
     if len(matches)!=1:raise ValueError(f'{company}: в первой таблице забора/доставки нет однозначной строки города {city}')
@@ -94,6 +95,9 @@ def parse_vozovoz(raw,city):
     for title,rows in sheets:
         if clean(title).lower()!='тарифы на доставку':continue
         rows=list(rows);start=next((i for i,r in enumerate(rows) if any(clean(v).lower()=='вес, кг' for v in r)),None)
+        alltext='\n'.join(' '.join(clean(v) for v in r) for r in rows)
+        from .city_sources import service_scope
+        scope=service_scope(alltext)
         if start is None:continue
         candidates=[(i,r) for i,r in enumerate(rows) if any(normalize_city(v)==city for v in r[:3])
             and any('автодоставка по городу, руб' in clean(v).lower() for v in r[:4])]
@@ -109,7 +113,9 @@ def parse_vozovoz(raw,city):
             if not re.search(r'\d',weight+volume):raise ValueError('Возовоз: не распознан заголовок городской цены')
             if not weight and 'кг' in volume:weight=volume;volume=''
             result.append({'weight':weight,'volume':volume,'dimensions':category,'pallets':'см. оригинал',
-                'pickup':price,'delivery':price,'source_row':i+1,'source_column':col+1})
+                'pickup':price if scope in {'joint','pickup'} else None,'delivery':price if scope in {'joint','delivery'} else None,
+                'service_scope':scope,'service_basis':'Тарифы на доставку; область действия по тексту исходного листа',
+                'source_row':i+1,'source_column':col+1})
         if result:
             alltext='\n'.join(' '.join(clean(v) for v in r) for r in rows)
             matches.append({'rows':result,'sheet':title,'document_date':dated(alltext),'tax_basis':tax_basis(alltext),
@@ -259,6 +265,8 @@ def comparison(city,service='pickup',companies=None,profile='w100'):
         active={r['id'] for r in db.execute('SELECT id FROM files WHERE active=1').fetchall()}
     for data in saved.values():
         if data.get('document',{}).get('document_id') not in active:data.pop('document',None)
+    from .city_service_migration import revalidate
+    saved={c:revalidate(c,city,data) for c,data in saved.items()}
     for p in e.COMMON_PROFILES:
         items=[city_quote(c,city,service,p,saved[c]) for c in selected]
         matrix.append({'profile':dict(p),'items':items})
@@ -290,6 +298,7 @@ def _weight_bounds(label,previous=0):
 def _lookup(data,weight,service,minimum=False):
     candidates=[];previous=0;previous_inclusive=False
     for r in data.get('rows',[]):
+        if r.get('service_scope') in {'pickup','delivery'} and r['service_scope']!=service:continue
         if r.get('weight_exact') is not None:
             price=number(r.get(service))
             if price is not None and (minimum or weight==r['weight_exact']):candidates.append((price,r))
@@ -327,7 +336,13 @@ def city_quote(company,city,service,profile,data):
     captured=chosen.get('captured_at');failed=data.get('status') in {'error','interrupted'}
     uploaded=bool(chosen.get('uploaded'));online=bool(amount is not None and not manual and not uploaded and not failed and not source_row.get('saved_source') and captured and e.age_seconds(captured)<=1800)
     constraints=' · '.join(f'{label}: {clean(source_row[key])}' for key,label in [('weight','Вес'),('volume','Объём'),('dimensions','Габариты'),('pallets','Паллеты'),('area','Район')] if source_row.get(key))
+    direction='Адрес отправителя → терминал' if service=='pickup' else 'Терминал → адрес получателя'
+    scope='separate' if manual else source_row.get('service_scope','legacy_unverified')
+    service_note=('Общий тариф забора и доставки в прайсе' if scope=='joint' else
+                  'Сохранённый тариф: принадлежность услуги требует перепроверки' if scope=='legacy_unverified' else direction)
+    if scope=='legacy_unverified':online=False
     return {'company':company,'company_label':e.COMPANY_LABELS[company],'city':city,'city_service':service,
+        'service_scope':scope,'service_note':service_note,'service_basis':source_row.get('service_basis'),
         'profile_id':profile['id'],'price':amount,'comparison_value':amount,'city_rate_per_kg':rate,
         'status':'ok' if amount is not None else 'unavailable','availability':'exact' if amount is not None else 'missing','display_text':'нет данных' if amount is None else str(amount),
         'price_is_minimum':False,'manual':bool(manual),'uploaded':uploaded,'online':online,
@@ -335,7 +350,7 @@ def city_quote(company,city,service,profile,data):
         'source_type':'Введено вручную' if manual else 'Файл пользователя · городской тариф' if uploaded else 'Официальный городской прайс',
         'captured_at':captured,'document_date':chosen.get('document_date'),'source_url':chosen.get('source_url') or SOURCES[company],
         'source_file':chosen.get('source_file'),'source_download_url':'/api/city-prices/source?'+__import__('urllib.parse',fromlist=['urlencode']).urlencode({'company':company,'city':city,'document':str(uploaded).lower(),'file_name':chosen.get('source_file') or ''}),
-        'tax_basis':chosen.get('tax_basis'),'calculation_basis':('Цена одного участка адрес ↔ терминал. '+constraints+'. '+chosen.get('conditions',''))[:4000],
+        'tax_basis':chosen.get('tax_basis'),'calculation_basis':(direction+'. '+service_note+'. '+(source_row.get('service_basis') or '')+'. '+constraints+'. '+chosen.get('conditions',''))[:4000],
         'refresh_status':'failed' if failed else 'partial' if data.get('partial_errors') else 'running' if data.get('status')=='running' else 'success' if amount is not None else 'not_run',
         'refresh_error':data.get('message') if failed else '; '.join(data.get('partial_errors',[])) or None,'error_info':explain_error(data.get('message','')) if failed else None,
         'message':constraints,'rate_basis':'calculated_city_total_divided_by_weight' if rate is not None and not manual else None}

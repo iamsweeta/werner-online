@@ -29,7 +29,7 @@ ACTIVE={'queued','running','pausing'}
 WEIGHTS=[p['id'] for p in e.COMMON_PROFILES if not p.get('is_minimum_profile')]
 PART_SIZE=200
 SINGLE_WORKBOOK_LIMIT=400
-EXPORT_SCHEMA=661
+EXPORT_SCHEMA=670
 
 
 def now():return datetime.now().astimezone().isoformat(timespec='seconds')
@@ -63,9 +63,9 @@ def route_plan(scope='reference', origins=None, destinations=None):
             'export_parts':1 if len(routes)<=SINGLE_WORKBOOK_LIMIT else (len(routes)+PART_SIZE-1)//PART_SIZE}
 
 
-def capture_company(company, origin, destination, result):
+def capture_company(company, origin, destination, result, *, live=None):
     """Freeze the last known prices, keeping failed refreshes visibly distinct."""
-    live=e._live_pack(origin,destination)
+    if live is None:live=e._live_pack(origin,destination)
     meta=(live.get('companies') or {}).get(company,{})
     aid=meta.get('current_attempt_id')
     clean={'companies':{company:deepcopy(meta)},'profiles':{}}
@@ -107,7 +107,7 @@ class BulkManager:
         self.guard=guard or threading.RLock()
         self.route_busy=route_busy or (lambda:False)
         self.collector=collector
-        self.worker=None;self.export_worker=None
+        self.worker=None;self.export_worker=None;self._stop_event=threading.Event()
         with self.db() as db:
             db.executescript('''
                 PRAGMA journal_mode=WAL;
@@ -166,7 +166,6 @@ class BulkManager:
         with self.db() as db:
             counts={r['state']:r['n'] for r in db.execute('SELECT state,COUNT(*) n FROM routes WHERE job=? GROUP BY state',(ident,))}
             outcomes={r['status']:r['n'] for r in db.execute('SELECT status,COUNT(*) n FROM results WHERE job=? GROUP BY status',(ident,))}
-            current=db.execute("SELECT idx,origin,destination FROM routes WHERE job=? AND state='running' ORDER BY idx LIMIT 1",(ident,)).fetchone()
             last=db.execute('SELECT idx,company,status,payload FROM results WHERE job=? ORDER BY rowid DESC LIMIT 18',(ident,)).fetchall()
         config=json.loads(job['config'])
         from .document_imports import revision
@@ -178,10 +177,12 @@ class BulkManager:
         total=sum(counts.values());done=counts.get('done',0)
         if config.get('mode')=='saved':outcomes={'saved':done*len(config['companies'])}
         job.update({'job_id':ident,'scope':config['scope'],'companies':config['companies'],
+                    'collection_seconds':config.get('collection_seconds'),'pending_checks':max(0,total*len(config['companies'])-sum(outcomes.values())),
+                    'collection_budget_seconds':480,'blocked_sources':config.get('blocked_sources',{}),
                     'coverage':config.get('coverage') if job['export_status']=='ready' and not outdated else None,
                     'mode':config.get('mode','online'),'include_imports':config.get('include_imports',True),
                     'total_routes':total,'completed_routes':done,'total_checks':total*len(config['companies']),
-                    'completed_checks':sum(outcomes.values()),'outcomes':outcomes,'current':dict(current) if current else None,
+                    'completed_checks':sum(outcomes.values()),'outcomes':outcomes,'current':None,'parallel':True,
                     'percent':round(100*sum(outcomes.values())/(total*len(config['companies'])),2) if total else 0,
                     'recent':[],'poll_after_ms':5000 if job['export_status']=='running' else 10000,
                     'export_outdated':outdated,'download_url':f'/api/bulk/{ident}/download' if job['export_status']=='ready' and not outdated else None})
@@ -208,6 +209,7 @@ class BulkManager:
         return self.status(ident)
 
     def _launch(self,ident):
+        self._worker_id=ident
         self.worker=threading.Thread(target=self._run,args=(ident,),daemon=True,name='tariffs-bulk')
         self.worker.start()
 
@@ -215,6 +217,7 @@ class BulkManager:
         with self.guard,self.db() as db:
             self._job(ident)
             db.execute("UPDATE jobs SET status='pausing',message='Останавливаю новые компании. Текущие проверки будут сохранены.',updated_at=? WHERE id=? AND status IN ('queued','running')",(now(),ident))
+        if getattr(self,'_worker_id',None)==ident:self._stop_event.set()
         return self.status(ident)
 
     def resume(self,ident,retry=False):
@@ -234,7 +237,7 @@ class BulkManager:
 
     def _save_result(self,ident,idx,o,d,result):
         company=result['company']
-        payload=capture_company(company,o,d,result)
+        payload=capture_company(company,o,d,result,live=result.pop('_live_snapshot',None))
         raw=zlib.compress(json.dumps(payload,ensure_ascii=False).encode('utf-8'))
         with self.db() as db:
             db.execute('INSERT INTO results(job,idx,company,status,payload) VALUES (?,?,?,?,?) ON CONFLICT(job,idx,company) DO UPDATE SET status=excluded.status,payload=excluded.payload',(ident,idx,company,payload['status'],raw))
@@ -242,85 +245,105 @@ class BulkManager:
 
     def _run(self,ident):
         from .document_cache import session
-        with session():self._run_with_documents(ident)
+        # 8 min of collection leaves time for a 254-route workbook to be built.
+        # A stopped/blocked source never prevents the other companies finishing.
+        self._stop_event=threading.Event()
+        try:seconds=max(.05,min(480,float(__import__('os').environ.get('BULK_COLLECTION_SECONDS','480'))))
+        except (TypeError,ValueError):seconds=480
+        self._started=time.monotonic();self._deadline=self._started+seconds
+        with session(seconds=seconds,should_stop=self._stop_event.is_set):
+            self._run_with_documents(ident)
 
     def _run_with_documents(self,ident):
+        from concurrent.futures import ThreadPoolExecutor,as_completed
+        from contextvars import copy_context
         from .v42_collectors import collect_selected
+        from .network import connection_scope
+        import inspect
         collector=self.collector or collect_selected
         try:
             with self.db() as db:
                 db.execute("UPDATE jobs SET status=CASE WHEN status='pausing' THEN status ELSE 'running' END WHERE id=?",(ident,))
+                routes=[dict(r) for r in db.execute('SELECT * FROM routes WHERE job=? ORDER BY idx',(ident,))]
+                checks=db.execute('SELECT idx,company FROM results WHERE job=?',(ident,)).fetchall()
             config=json.loads(self._job(ident)['config']);companies=config['companies']
-            failures={};blocked={}
             if config.get('mode')=='saved':
-                # There are no network checks to checkpoint in this mode.
-                # The exporter reads all saved inputs in a small number of batches.
                 with self.db() as db:
                     db.execute("UPDATE routes SET state='done' WHERE job=?",(ident,))
                     db.execute("UPDATE jobs SET status='done',message='Создаю Excel из сохранённых цен. Запросов к сайтам нет.',updated_at=? WHERE id=?",(now(),ident))
-                self.prepare_export(ident)
-                return
-            while True:
-                if self._job(ident)['status']=='pausing':
-                    with self.db() as db:
-                        db.execute("UPDATE routes SET state='pending' WHERE job=? AND state='running'",(ident,))
-                        db.execute("UPDATE jobs SET status='paused',message='Сбор приостановлен. Результаты сохранены.',updated_at=? WHERE id=?",(now(),ident))
-                    return
-                with self.db() as db:
-                    route=db.execute("SELECT * FROM routes WHERE job=? AND state!='done' ORDER BY idx LIMIT 1",(ident,)).fetchone()
-                    if route is None:break
-                    idx,o,d=route['idx'],route['origin'],route['destination']
-                    completed={r['company'] for r in db.execute('SELECT company FROM results WHERE job=? AND idx=?',(ident,idx))}
-                    db.execute("UPDATE routes SET state='running' WHERE job=? AND idx=?",(ident,idx))
-                    db.execute('UPDATE jobs SET message=?,updated_at=? WHERE id=?',(f'{o} → {d}',now(),ident))
-                selected=[c for c in companies if c not in completed]
-                # Three consecutive network/access failures do not justify
-                # repeating the same blocked request for another 127 cities.
-                # Route-unpublished/parse errors never trip this circuit.
-                for company in list(selected):
-                    if company in blocked:
-                        self._save_result(ident,idx,o,d,{'company':company,'ok':False,'message':blocked[company],
-                            'error_info':{'code':'source_paused'}})
-                        selected.remove(company)
-                if selected:
-                    seen=set();callback_lock=threading.Lock()
-                    def progress(result):
-                        with callback_lock:
-                            if result['company'] in selected and result['company'] not in seen:
-                                self._save_result(ident,idx,o,d,result);seen.add(result['company'])
-                                c=result['company'];code=(result.get('error_info') or {}).get('code')
-                                if code=='budget':blocked[c]=str(result.get('message',''))
-                                failures[c]=failures.get(c,0)+1 if not result.get('ok') and code in {'access','timeout','tls','dns','certificate','rate_limit','server'} else 0
-                                if failures[c]>=3:
-                                    blocked[c]='Источник приостановлен в этом сборе после трёх сетевых ошибок. Сохранённые цены оставлены. Повторите неудачные проверки позже. '+str(result.get('message',''))[:500]
-                    if config.get('mode')=='saved':
-                        results=[]
-                        for company in selected:
-                            if self._job(ident)['status']=='pausing':break
-                            meta=e.live_company_state(o,d,company)
-                            result={'company':company,'ok':meta.get('attempt_status') in {'success','partial'},
-                                    'snapshot':True,
-                                    'message':meta.get('last_error') or 'Отчёт из текущих данных и подтверждённых документов'}
-                            progress(result);results.append(result)
-                    else:
-                        import inspect
-                        stop={'should_stop':lambda:self._job(ident)['status']=='pausing'} if 'should_stop' in inspect.signature(collector).parameters else {}
-                        results=collector(selected,o,d,'w100',on_progress=progress,full_grid=True,**stop)
-                    for result in results:progress(result)
-                    if seen!=set(selected):
-                        if self._job(ident)['status']=='pausing':continue
-                        raise RuntimeError('Загрузчик не вернул результат для всех компаний')
-                with self.db() as db:
-                    db.execute("UPDATE routes SET state='done' WHERE job=? AND idx=?",(ident,idx))
-                # Bound route-to-route request pressure; carrier jobs have their
-                # own deadlines and a fixed maximum number of worker threads.
-                if config.get('mode')!='saved':time.sleep(.2)
-            with self.guard:
-                with self.db() as db:
-                    db.execute("UPDATE jobs SET status='done',export_status='running',message='Данные обработаны. Создаю Excel.',updated_at=? WHERE id=?",(now(),ident))
-                self.prepare_export(ident)
+                self.prepare_export(ident);return
+            completed={r['idx']:set() for r in routes}
+            for r in checks:completed[r['idx']].add(r['company'])
+            stop_event=self._stop_event
+            sync=threading.RLock();stop_check={'at':0};blocked={};touched=set()
+            supports_stop='should_stop' in inspect.signature(collector).parameters
+            def stop():
+                if stop_event.is_set() or time.monotonic()>=self._deadline:return True
+                # No database SELECT for every weight of every calculator.
+                with sync:
+                    if time.monotonic()-stop_check['at']>=2:
+                        stop_check['at']=time.monotonic()
+                        if self._job(ident)['status']=='pausing':stop_event.set()
+                return stop_event.is_set()
+            def pipeline(company):
+                failures=0
+                with connection_scope():
+                    for route in sorted(routes,key=lambda r:(r['origin'],r['idx'])):
+                        idx,o,d=route['idx'],route['origin'],route['destination']
+                        if company in completed[idx]:continue
+                        if stop():break
+                        with sync:
+                            if idx not in touched:
+                                touched.add(idx)
+                                with self.db() as db:db.execute("UPDATE routes SET state='running' WHERE job=? AND idx=?",(ident,idx))
+                        seen=[]
+                        def progress(result):
+                            nonlocal failures
+                            if result.get('company')!=company or seen:return
+                            self._save_result(ident,idx,o,d,result)
+                            seen.append(result)
+                            code=(result.get('error_info') or {}).get('code')
+                            failures=failures+1 if not result.get('ok') and code in {'access','timeout','tls','dns','certificate','rate_limit','server'} else 0
+                            if code=='budget' or failures>=3:
+                                blocked[company]=str(result.get('message',''))[:600]
+                            with sync:
+                                completed[idx].add(company)
+                                if completed[idx]>=set(companies):
+                                    with self.db() as db:db.execute("UPDATE routes SET state='done' WHERE job=? AND idx=?",(ident,idx))
+                        results=collector([company],o,d,'w100',on_progress=progress,full_grid=True,
+                                          **({'should_stop':stop} if supports_stop else {}))
+                        for result in results:progress(result)
+                        if not seen and not stop():raise RuntimeError('Загрузчик не вернул результат компании '+company)
+                        if company in blocked:break
+            # Document readers first; calculators must not occupy every slot.
+            priority={'ПЭК':0,'Werner':1,'Главтрасса':2,'ДЛ':3,'Возовоз':4,'Байкал Сервис':98,'Пролайн':99}
+            workers=max(1,min(7,int(__import__('os').environ.get('BULK_WORKERS','6'))))
+            with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='bulk-company') as pool:
+                futures=[pool.submit(copy_context().run,pipeline,c) for c in sorted(companies,key=lambda c:priority.get(c,10))]
+                for future in as_completed(futures):
+                    try:future.result()
+                    except Exception:
+                        stop_event.set();raise
+            total=sum(len(v & set(companies)) for v in completed.values())
+            full=total==len(routes)*len(companies)
+            paused_by_user=stop_event.is_set()
+            expired=time.monotonic()>=self._deadline
+            reason=('Сбор завершён.' if full else 'Сбор приостановлен пользователем.' if paused_by_user else
+                    'Завершён быстрый проход (до 8 минут).' if expired else 'Доступные источники обработаны.')
+            pending=len(routes)*len(companies)-total
+            message=f'{reason} Проверок сохранено: {total}; осталось: {pending}.'
+            if blocked:message+=' Недоступные источники: '+', '.join(blocked)+'.'
+            if not full:message+=' Можно скачать полученные и ранее сохранённые цены или продолжить оставшиеся проверки.'
+            with self.db() as db:
+                db.execute("UPDATE routes SET state='pending' WHERE job=? AND state='running'",(ident,))
+                config.update(collection_seconds=round(time.monotonic()-self._started,2),
+                              pending_checks=pending,blocked_sources=blocked)
+                db.execute('UPDATE jobs SET status=?,config=?,message=?,updated_at=? WHERE id=?',
+                           ('done' if full else 'paused',json.dumps(config,ensure_ascii=False),message,now(),ident))
+            if not paused_by_user:self.prepare_export(ident)
         except Exception as exc:
             with self.db() as db:
+                db.execute("UPDATE routes SET state='pending' WHERE job=? AND state='running'",(ident,))
                 db.execute("UPDATE jobs SET status='error',export_status='idle',message=?,updated_at=? WHERE id=?",(str(exc)[:1500],now(),ident))
 
     def _route_rows(self,ident,idx,o,d,imports=None,*,current=False,packs=None,stored=None):
@@ -471,6 +494,7 @@ class BulkManager:
                 filled=sum(r[k] for r in coverage.values() for k in ('online','saved','document','manual'))
                 missing=sum(r['missing'] for r in coverage.values())
                 message=f'Excel готов. Заполнено {filled} из {filled+missing} тарифных ячеек (без МИН).'
+                if config.get('pending_checks'):message+=f" Осталось {config['pending_checks']} проверок. Этот файл содержит частичный результат и ранее сохранённые цены; сбор можно продолжить."
                 if missing:message+=' Пустые ячейки требуют онлайн-обновления или прайс-листов.'
                 db.execute("UPDATE jobs SET export_status='ready',export_file=?,config=?,message=? WHERE id=?",(str(output.relative_to(self.directory)),json.dumps(config,ensure_ascii=False),message,ident))
         except Exception as exc:

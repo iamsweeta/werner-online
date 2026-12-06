@@ -179,6 +179,8 @@ def _curl_download(url, headers, seconds, *, tls12=False, body=None):
 
 
 def download(url: str, *, referer=None, expected="", timeout=50, preferred_transport="") -> Download:
+    from .document_cache import bounded_timeout
+    timeout=bounded_timeout(timeout)
     if urlsplit(url).scheme not in {"http", "https"}:
         raise ValueError("Требуется HTTP/HTTPS адрес официального источника")
     headers = {"User-Agent": USER_AGENT, "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.6", "Referer": referer or url}
@@ -215,6 +217,8 @@ def download(url: str, *, referer=None, expected="", timeout=50, preferred_trans
 
 def post_form(url, fields, *, referer=None, timeout=25, json_body=False, expected='JSON'):
     """Public read-only form submissions with a hard DNS/HTTP deadline."""
+    from .document_cache import bounded_timeout
+    timeout=bounded_timeout(timeout)
     from urllib.parse import urlencode
     headers={'User-Agent':USER_AGENT,'Referer':referer or url,
              'Content-Type':'application/json' if json_body else 'application/x-www-form-urlencoded'}
@@ -246,6 +250,8 @@ def download_ranges(url, *, expected='XLSX', timeout=90, block_size=8000):
     response or a changed file is rejected, never used as tariff evidence.
     """
     from concurrent.futures import ThreadPoolExecutor
+    from .document_cache import bounded_timeout
+    timeout=bounded_timeout(timeout)
     deadline=time.monotonic()+timeout
     block=max(1024,min(1024*1024,int(block_size)))
     host=(urlsplit(url).hostname or '').removeprefix('www.')
@@ -291,7 +297,7 @@ def explain_error(error):
         code,summary,hint='rate_limit','Сайт ограничил частоту запросов','Повторите обновление позже. Сохранённые цены оставлены.'
     elif any(x in low for x in ("http 401", "http 403", "проверки доступа", "access denied")):
         code, summary = "access", "Сайт ограничил доступ к ответу"
-        hint = "Проверьте страницу источника. Для точного расчёта ДЛ можно указать свой API-ключ в «Доп. API»."
+        hint = "Проверьте страницу источника или примените прайс компании из файла. Отказ сайта не удаляет ранее сохранённые цены."
     elif any(x in low for x in ("certificate_verify_failed", "certificate verify failed", "certificate problem")):
         code, summary = "certificate", "Не подтверждён сертификат сайта"
         hint = "Проверьте дату компьютера и доверенные сертификаты Windows; проверка HTTPS остаётся включённой."

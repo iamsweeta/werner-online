@@ -106,7 +106,8 @@ def city(raw,selected):
                 w=cell(weight[1],volume[1]);v=cell(volume[1],pickup[1])
                 if not re.fullmatch(r'(?:до\s+\d+|\d[\d\s]*[–—-]\s*\d[\d\s]*)',w):raise ValueError('ДЛ: весовые границы городского PDF не подтверждены')
                 if not re.search(r'\d',v):raise ValueError('ДЛ: объём городского PDF не подтверждён')
-                rows.append({'weight':w,'volume':v,'pickup':cost,'delivery':delcost,'source_page':pn,'source_column':i+1})
+                rows.append({'weight':w,'volume':v,'pickup':cost,'delivery':delcost,'source_page':pn,'source_column':i+1,
+                             'service_scope':'separate','service_basis':'Отдельные строки «Забор» и «Отвоз» в PDF ДЛ'})
             start=text.find('Стоимость указана')
             terms=' '.join(text[start:].split()) if start>=0 else 'Ограничения габаритов и допуслуги — по оригиналу.'
             return {'rows':rows,'source_page':pn,'document_date':data['document_date'],'tax_basis':data['tax_basis'],

@@ -13,8 +13,10 @@ MAX_BYTES=64*1024*1024
 
 
 @contextmanager
-def session():
-    token=_ACTIVE.set({'rows':{},'bytes':0,'lock':threading.RLock()})
+def session(*,seconds=None,should_stop=None):
+    token=_ACTIVE.set({'rows':{},'bytes':0,'lock':threading.RLock(),
+                      'deadline':time.monotonic()+seconds if seconds is not None else None,
+                      'should_stop':should_stop})
     try:yield
     finally:_ACTIVE.reset(token)
 
@@ -43,6 +45,19 @@ def put(key,raw,meta):
 
 
 def active():return _ACTIVE.get() is not None
+
+
+def bounded_timeout(seconds):
+    """The collection deadline applies to every new network operation."""
+    cache=_ACTIVE.get()
+    if cache is None:return seconds
+    stop=cache.get('should_stop')
+    if stop and stop():raise TimeoutError('Сбор приостановлен. Уже полученные цены сохранены.')
+    deadline=cache.get('deadline')
+    if deadline is not None:
+        seconds=min(seconds,deadline-time.monotonic())
+        if seconds<=0:raise TimeoutError('Время сбора истекло. Уже полученные цены сохранены; остальные проверки можно продолжить.')
+    return max(.1,seconds)
 
 def once(key,fn):
     """One source operation per run, including failure. No cross-run price cache."""
@@ -80,6 +95,7 @@ def spend(company,seconds):
 
 def check_budget(company):
     import os
+    bounded_timeout(1)
     # These carriers need a separate calculator call for each weight/route.
     # Reading additional rows of an already downloaded all-city workbook/PDF
     # must never consume this network budget and truncate the remaining cities.

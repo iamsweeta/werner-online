@@ -513,17 +513,40 @@ def _cts_origin_url(raw, page_url, origin):
     return target+'?'+urlencode({field['name']:choice['data-value']})
 
 
+def _cts_document_route(raw,origin,destination):
+    from .tariff_documents import parsed_once,html_tree
+    def read():
+        soup=html_tree(raw)
+        headings=' '.join(x.get_text(' ',strip=True) for x in soup.find_all(['h1','h2','h3','h4']))
+        if not re.search(r'из\s+города\s+'+re.escape(_norm(origin))+r'(?:\s|$)',_norm(headings)):
+            raise RuntimeError('CTSGroup: ответ относится к другому городу отправления')
+        index={}
+        for table in soup.find_all('table'):
+            headers=[x.get_text(' ',strip=True) for x in table.find_all('th')]
+            for tr in table.find_all('tr'):
+                if tr.find_parent('table') is not table:continue
+                cells=[x.get_text(' ',strip=True) for x in tr.find_all(['th','td'],recursive=False)]
+                if len(cells)<8:continue
+                key=_norm(cells[0]);item=(headers,cells,headings)
+                if key in index and index[key][1]!=cells:raise ValueError('CTSGroup: повторяются строки города с разными ценами')
+                index[key]=item
+        return index
+    item=parsed_once(('cts-route-index',origin),raw,read).get(_norm(destination))
+    if item is None:raise UnpublishedTariff('CTSGroup: в исходящей таблице нет строки назначения '+destination)
+    return item
+
+
 def collect_cts(origin="Санкт-Петербург",destination="Москва") -> dict[str,Any]:
     from .online_tariffs import fetch
     url='https://cts-group.ru/prices'
     raw,meta=fetch('CTSgroup',origin,destination,url)
-    try:headers,cells,headings=_find_route_table(BeautifulSoup(raw,'lxml'),origin,destination)
+    try:headers,cells,headings=_cts_document_route(raw,origin,destination)
     except RuntimeError:
         # Resolve the current origin ID from the actual form; never guess a date,
         # substitute a sibling workbook, or take Moscow's default table for SPB.
         selected=_cts_origin_url(raw,meta['source_url'],origin)
         raw,meta=fetch('CTSgroup',origin,destination,selected,referer=url)
-        headers,cells,headings=_find_route_table(BeautifulSoup(raw,'lxml'),origin,destination)
+        headers,cells,headings=_cts_document_route(raw,origin,destination)
     vals,_=_cts_values_from_cells(cells)
     meta['source_type']='Официальная таблица CTSGroup'
     save_live_update('CTSgroup',origin,destination,vals,meta)
@@ -550,17 +573,21 @@ def _newline_rates(headers:list[str],cells:list[str]):
 
 
 def _newline_pdf_values(pdf_bytes: bytes, destination: str) -> tuple[float,list[tuple[float,float]],str]:
-    from .tariff_documents import pdf_reader
-    from .legacy_backend import _newline_parse_layout_text
-    reader=pdf_reader(pdf_bytes)
-    routes={}; page_texts=[]
-    for page_no,page in enumerate(reader.pages[:80],start=1):
-        try:
-            try: text=page.extract_text(extraction_mode="layout") or ""
-            except TypeError: text=page.extract_text() or ""
-        except Exception: continue
-        page_texts.append((page_no,text))
-        routes.update(_newline_parse_layout_text(text,source_file="NL002-live.pdf",page_no=page_no))
+    from .tariff_documents import pdf_reader,parsed_once
+    def read_index():
+        from .legacy_backend import _newline_parse_layout_text
+        reader=pdf_reader(pdf_bytes)
+        routes={}; page_texts=[]
+        for page_no,page in enumerate(reader.pages[:80],start=1):
+            try:
+                try: text=page.extract_text(extraction_mode="layout") or ""
+                except TypeError: text=page.extract_text() or ""
+            except Exception: continue
+            page_texts.append((page_no,text))
+            routes.update(_newline_parse_layout_text(text,source_file="NL002-live.pdf",page_no=page_no))
+    
+        return routes,page_texts
+    routes,page_texts=parsed_once('newline-route-index',pdf_bytes,read_index)
 
     wanted=_norm(destination)
     route_names=[name for name in routes if _norm(name)==wanted]
@@ -696,7 +723,7 @@ def collect_newline(origin="Санкт-Петербург",destination="Моск
             extra_meta.update(unavailable_profiles=unavailable,unavailable_evidence=proof)
         except Exception as exc:
             extra_meta['missing_profile_errors']={pid:str(exc) for pid in missing}
-    now=datetime.now().astimezone().isoformat(timespec="seconds")
+    now=dl.get("captured_at") or datetime.now().astimezone().isoformat(timespec="seconds")
     save_live_update("Новая Линия",origin,destination,vals,{"source_type":f"Официальный PDF Новая Линия — live {source_id}","source_url":url,"captured_at":now,"transport":transport,"destination_variant":route_name,"origin_terminal":origin_terminal,"origin":origin,"destination":destination,"source_file":dl["file"],"sha256":dl["sha256"],**extra_meta})
     return {"company":"Новая Линия","ok":True,"rows":len(vals),"message":f"Новая Линия: загружено {len(vals)} диапазонов из {source_id}, строка {route_name} ({transport})"}
 
@@ -1203,7 +1230,7 @@ def _download_source_uncached(source):
     fname=f"{core.slugify(str(source.get('id') or 'SRC'))}_{core.slugify(str(source.get('company') or 'company'))}_{core.slugify(str(source.get('block_title') or 'tariff'))}_{hashlib.sha256(body).hexdigest()[:12]}{ext}"
     path=core.DOWNLOAD_DIR/fname; path.parent.mkdir(parents=True,exist_ok=True); path.write_bytes(body)
     return {"status":"downloaded","status_code":status_code or 200,"url":url,"final_url":final_url,"content_type":ct,
-            "file":fname,"path":str(path),"size_bytes":len(body),"extension":ext,
+            "file":fname,"path":str(path),"size_bytes":len(body),"extension":ext,"captured_at":datetime.now().astimezone().isoformat(timespec="seconds"),
             "duration_sec":round(time.monotonic()-started,2),"error":"","freshness":"live","connector":f"v42_{transport}","sha256":hashlib.sha256(body).hexdigest()}
 
 
@@ -1419,9 +1446,13 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
         from .tariff_documents import parsing_session
         started=time.monotonic();events=[]
         # Persist before the callback freezes evidence in the bulk checkpoint.
-        with engine.company_update_session(c,origin,destination),parsing_session(document_cache.parsing_cache(c,origin)):
+        with engine.company_update_session(c,origin,destination) as staged,parsing_session(document_cache.parsing_cache(c,origin)):
             value=network_job_inner(c)
         document_cache.spend(c,time.monotonic()-started)
+        if document_cache.active():
+            # Private checkpoint input: freeze the committed result without
+            # rereading the entire route from PostgreSQL after every carrier.
+            value['_live_snapshot']=staged['live']
         if on_progress:on_progress(value)
         return value
 
