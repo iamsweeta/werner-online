@@ -29,7 +29,7 @@ async function until(f){for(let i=0;i<200;i++){if(f())return;await pause(10);}th
  w.eval(['workspace.js','app.js','city.js'].map(f=>fs.readFileSync(path.join(root,'static',f),'utf8')).join('\n').replaceAll('window.location.href=', 'window.__navigation='));
  await until(()=>$('matrixBody').rows.length===3);
  $('cityTab').click();await until(()=>$('summaryRoute').textContent.includes('Забор'));
- assert.match($('matrixBody').textContent,/1\s?100 ₽/);assert.match($('cityScopeNote').textContent,/Общий тариф.*CTSGroup/);
+ assert.match($('matrixBody').textContent,/1\s?100 ₽/);assert.match($('cityScopeNote').textContent,/забор и доставка стоят одинаково/);
  const change=service=>{$('cityService').value=service;$('cityService').dispatchEvent(new w.Event('change'));};
  hold=true;change('delivery');assert.equal($('matrixBody').rows.length,0);assert.equal($('rateChart').textContent,'');assert.equal($('exportButton').disabled,true);
  await until(()=>replies.length===1);hold=false;replies.shift()();await until(()=>$('summaryRoute').textContent.includes('Доставка'));

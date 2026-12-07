@@ -21,7 +21,7 @@ from .v42_collectors import collect_selected, LOG_PATH
 from .cities import city_names, main_cities, MAIN_ORIGINS
 from .tariff_model import tariff_value, tariff_unit, is_rate_profile
 
-VERSION="67.0"
+VERSION="68.0"
 PORT=8423
 STATIC_DIR=BASE_DIR/"static"
 SETTINGS_PATH=RUNTIME_DIR/"settings.json"
@@ -72,6 +72,15 @@ COLLECT_LOCK=threading.RLock(); COLLECT_SAVE_LOCK=threading.Lock(); COLLECT_JOBS
 
 from .bulk_refresh import BulkManager, BusyError, route_plan
 BULK=BulkManager(guard=COLLECT_LOCK,route_busy=lambda:any(j.get('status') in {'queued','running'} for j in COLLECT_JOBS.values()))
+
+@app.on_event('startup')
+def recover_interrupted_export():
+    def recover():
+        try:BULK.recover_export()
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception('Could not resume interrupted workbook export')
+    threading.Thread(target=recover,daemon=True,name='recover-excel').start()
 
 def _now()->str:return datetime.now().astimezone().isoformat(timespec="seconds")
 def _companies(raw:str|None)->list[str]:
@@ -657,7 +666,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
         content=export_bytes(origin,destination,_companies(companies),live_only=live_only,
                              include_imports=include_imports,all_loaded=all_loaded)
         return Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition":"attachment; filename=tariffs_v670_customer.xlsx"})
+                        headers={"Content-Disposition":"attachment; filename=tariffs_v680_customer.xlsx"})
     origin,destination=_validate_route(origin,destination); selected=_companies(companies)
     packs=route_packs(origin,destination)
     if not include_imports:packs=(packs[0],packs[1],{})
@@ -725,7 +734,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
             cell.alignment=Alignment(wrap_text=True,vertical='center')
         audit.row_dimensions[1].height=42;audit.auto_filter.ref=audit.dimensions
     ws.freeze_panes="D6"; out=BytesIO(); wb.save(out)
-    disposition='attachment; filename=tariffs_v670_matrix.xlsx'
+    disposition='attachment; filename=tariffs_v680_matrix.xlsx'
     if layout=='route':
         from urllib.parse import quote as urlquote
         stamp=datetime.now().strftime('%Y-%m-%d_%H-%M-%S')

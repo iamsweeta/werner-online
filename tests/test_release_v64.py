@@ -115,13 +115,14 @@ class Release64(unittest.TestCase):
             job=manager.start('origins',['Москва'],['Казань','Уфа','Воронеж','Санкт-Петербург'])
         with patch.object(manager,'prepare_export'):
             manager._run(job['job_id'])
-        self.assertEqual(manager.status(job['job_id'])['status'],'done')
+        self.assertEqual(manager.status(job['job_id'])['status'],'paused')
+        self.assertEqual(manager.status(job['job_id'])['pending_checks'],1)
         self.assertEqual(sum('Werner' in companies for _,companies in calls),3)
         self.assertEqual(sum('ДЛ' in companies for _,companies in calls),4,'missing one route must not block the whole source')
         self.assertEqual(e.quote('Werner',*ROUTE,'w100')['published_rate_per_kg'],12)
         with manager.db() as db:
             result=db.execute('SELECT payload FROM results WHERE job=? AND idx=3 AND company=?',(job['job_id'],'Werner')).fetchone()
         import zlib
-        self.assertIn('приостановлен',json.loads(zlib.decompress(result[0]))['message'])
+        self.assertIsNone(result,'Unattempted routes stay pending so continuation can collect them')
 
 if __name__=='__main__':unittest.main()

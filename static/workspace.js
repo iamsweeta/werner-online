@@ -10,7 +10,7 @@ function setWorkspace(name,{focus=false,refresh=true}={}){
   Object.entries(panels).forEach(([key,id])=>wsEl(id).hidden=key!==name);
   if(name==='route'||name==='city'){wsEl(name==='city'?'cityPanel':'routeWorkspace').appendChild(wsEl('comparisonWorkspace'));configureComparisonContext(name);}
   document.querySelectorAll('[data-workspace]').forEach(btn=>{const on=btn.dataset.workspace===name;btn.classList.toggle('active',on);btn.setAttribute('aria-selected',String(on));btn.tabIndex=on?0:-1;});
-  const labels={city:['Отправка по городу','Забор и доставка от адреса'],bulk:['Большая таблица','Обновление тарифов в формате заказчика'],route:['Один маршрут','Сравнение компаний и отдельный Excel'],documents:['Прайс-листы','Документы для заполнения недостающих цен']};
+  const labels={city:['Отправка по городу','Сравните цены на забор или доставку груза в одном городе'],bulk:['Большая таблица','Обновление тарифов в формате заказчика'],route:['Один маршрут','Сравнение компаний и отдельный Excel'],documents:['Прайс-листы','Документы для заполнения недостающих цен']};
   wsEl('workspaceTitle').textContent=labels[name][0];wsEl('workspaceSubtitle').textContent=labels[name][1];
   if(focus)wsEl('workspaceTitle').focus({preventScroll:true});
   if(name==='city'&&typeof initCity==='function')initCity();

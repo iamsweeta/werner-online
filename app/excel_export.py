@@ -41,7 +41,12 @@ HELPER_SHEETS = {'Сравнение-старыеW-новыеW','новыеW','�
 
 
 def _text(ws, row, col, value):
-    if isinstance(ws.cell(row,col),MergedCell):return ws.cell(row,col)
+    # Clearing a blank must not allocate a new Cell. The reference contains
+    # 30 unused volume columns on every carrier sheet; creating them multiplied
+    # the memory footprint on a 512 MB hosting plan.
+    existing=ws._cells.get((row,col))
+    if isinstance(existing,MergedCell):return existing
+    if value is None and existing is None:return None
     cell = ws.cell(row, col)
     if value is None:
         cell.value=None
@@ -80,8 +85,10 @@ def _value(item, profile, live_only, include_imports):
 
 
 def build_workbook(origin, destination, selected, *, live_only=False, include_imports=True, all_loaded=True,
-                   routes_override=None, matrix_provider=None, collection_info=None, audit_stream=None):
-    wb=load_workbook(e.DATA_DIR/'export_template.xlsx')
+                   routes_override=None, matrix_provider=None, collection_info=None, audit_stream=None,grid_stream=None):
+    if grid_stream:
+        with grid_stream.outline() as outline:wb=load_workbook(outline)
+    else:wb=load_workbook(e.DATA_DIR/'export_template.xlsx')
     if 'Грузопоток' in wb:del wb['Грузопоток']
     if 'Байкал Сервис' not in wb:
         ws=wb.copy_worksheet(wb['ДЛ']);ws.title='Байкал Сервис'
@@ -123,8 +130,9 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             p=row['profile']
             for item in row['items']:
                 c=item['company']
-                values[(route,c,p['id'])]=_value(item,p,live_only,include_imports) if c in selected else None
-                if values[(route,c,p['id'])] is not None and item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':
+                value=_value(item,p,live_only,include_imports) if c in selected else None
+                if value is not None:values[(route,c,p['id'])]=value
+                if value is not None and item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':
                     calculated_notes[(route,c,p['id'])]='Расчётная цена за кг. '+str(item.get('calculation_basis') or '')+'\nПолучено: '+str(item.get('captured_at') or '')+'\nИсточник: '+str(item.get('source_url') or '')
                 if c not in selected:continue
                 verified_now=bool(item.get('collected_online') if collection_info else item.get('online'))
@@ -160,11 +168,17 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
     graph_row=routes.index(graph_route)+2
     body_font=Font(name='Arial',size=10)
     body_alignment=Alignment(vertical='center')
+    if grid_stream:grid_stream.bind(routes,values,mapping,e.COMMON_PROFILES)
     for ws in wb:
         if ws.title in HELPER_SHEETS or ws.title=='Источники':continue
         company=mapping.get(ws.title)
         _text(ws,1,1,ws.title);_text(ws,1,3,None)
         for idx,route in enumerate(routes,start=2):
+            if grid_stream:
+                for col,p in enumerate(e.COMMON_PROFILES,start=4):
+                    note=calculated_notes.get((route,company,p['id']))
+                    if note:ws.cell(idx,col).comment=Comment(note,'Источник тарифа')
+                continue
             ws.cell(idx,1,idx-1);_text(ws,idx,2,route[0]);_text(ws,idx,3,route[1])
             for col,p in enumerate(e.COMMON_PROFILES,start=4):
                 val=values.get((route,company,p['id']))
@@ -244,7 +258,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             ref=f"INDEX('{title}'!{letter}$1:{letter}${n},$G$1)"
             work.cell(wr,col,f'=IF($B{wr}=FALSE,"",IF($G$1="","",IF(ISNUMBER({ref}),{ref},"")))')
             graph.cell(r,col+1,f'=IF(ISNUMBER(\'рабочий\'!{letter}{wr}),\'рабочий\'!{letter}{wr},"")')
-            cached=wb[title].cell(graph_row,col).value if company in selected else None
+            cached=values.get((graph_route,company,p['id'])) if company in selected else None
             cache['рабочий'][f'{letter}{wr}']=cached
             cache['Графики'][f'{get_column_letter(col+1)}{r}']=cached
         for col in range(35,65):_text(graph,r,col,None)
@@ -309,12 +323,14 @@ def export_bytes(*args,**kwargs):
     # it keeps memory bounded even when each weight has a different source row.
     with tempfile.TemporaryFile(mode='w+b') as audit_file:
         from .excel_audit import AuditStream
+        from .excel_grid import GridStream
         stream=AuditStream(audit_file) if kwargs.get('collection_info') else None
-        return _export_bytes(*args,audit_stream=stream,**kwargs)
+        grids=GridStream(e.DATA_DIR/'export_template.xlsx',HELPER_SHEETS) if kwargs.get('collection_info') else None
+        return _export_bytes(*args,audit_stream=stream,grid_stream=grids,**kwargs)
 
 
-def _export_bytes(*args,audit_stream=None,**kwargs):
-    wb=build_workbook(*args,audit_stream=audit_stream,**kwargs)
+def _export_bytes(*args,audit_stream=None,grid_stream=None,**kwargs):
+    wb=build_workbook(*args,audit_stream=audit_stream,grid_stream=grid_stream,**kwargs)
     out=io.BytesIO();wb.save(out)
     # Store the evaluated snapshot as Excel formula caches for viewers that do
     # not recalculate on opening. The formulas remain editable and auto-recalc.
@@ -323,11 +339,16 @@ def _export_bytes(*args,audit_stream=None,**kwargs):
            for name,cells in wb._tariff_formula_cache.items()}
     result=io.BytesIO()
     audit_name=f'xl/worksheets/sheet{wb.sheetnames.index("Источники")+1}.xml'
+    grid_names={f'xl/worksheets/sheet{i+1}.xml':name for i,name in enumerate(wb.sheetnames)
+                if name not in HELPER_SHEETS|{'Источники','Сбор'}}
     with zipfile.ZipFile(io.BytesIO(out.getvalue())) as source,zipfile.ZipFile(result,'w',zipfile.ZIP_DEFLATED) as target:
         for entry in source.infolist():
             raw=source.read(entry.filename)
             if audit_stream and entry.filename==audit_name:
                 with target.open(entry,'w') as audit_target:audit_stream.write_sheet(raw,audit_target)
+                continue
+            if grid_stream and entry.filename in grid_names:
+                with target.open(entry,'w') as sheet_target:grid_stream.write_sheet(grid_names[entry.filename],raw,sheet_target)
                 continue
             if entry.filename in cache:
                 # Keep the serializer's namespaces intact when filling caches.
@@ -346,6 +367,9 @@ def _export_bytes(*args,audit_stream=None,**kwargs):
                 raw=xml.tostring(root,encoding='utf-8',xml_declaration=True)
             target.writestr(entry,raw)
     wb.close()
+    del wb
+    import gc
+    gc.collect()
     content=result.getvalue()
     validate_xlsx(content)
     return content

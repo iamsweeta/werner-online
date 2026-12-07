@@ -170,7 +170,7 @@ function updateGraphUnitLabels(){
   if(state.workspace==='city'){
     const leg=$('cityService').value==='pickup'?'Забор':'Доставка';
     $('graphDescription').textContent=perKg?leg+' · расчётная цена, ₽/кг':leg+' · за отправку, ₽';
-    $('graphExplainer').textContent='Городской тариф одного участка адрес ↔ терминал. Для масштаба от 100 кг фиксированная сумма делится на контрольный вес; это расчётный показатель, а не опубликованная ставка перевозчика. Ограничения объёма и габаритов сохранены в источнике.';return;
+    $('graphExplainer').textContent='До 50 кг показана цена услуги целиком. От 100 кг — эта сумма, делённая на вес груза. Перевозку между городами и дополнительные услуги считают отдельно.';return;
   }
   const derived=perKg&&(state.matrix?.profiles||[]).some(r=>(r.items||[]).some(x=>calculatedWeightRate(x,r.profile)&&visiblePrice(x)));
   $('graphDescription').textContent=perKg?(derived?'Цена за кг · ≈ расчётная':'Ставка из прайса, ₽/кг'):'Стоимость отправки, ₽';

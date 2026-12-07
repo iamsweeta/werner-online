@@ -35,8 +35,8 @@ async function loadCityComparison(){
   if(!cityState.ready||state.workspace!=='city')return;
   clearTimeout(cityState.timer);const seq=++cityState.seq,query=cityQuery();
   const service=$('cityService').value,key=$('citySelect').value+'|'+service;
-  const direction=service==='pickup'?'Забор: адрес отправителя → терминал.':'Доставка: терминал → адрес получателя.';
-  $('cityScopeNote').textContent=direction+' Перевозка между двумя адресами в эту цену не входит.';
+  const direction=service==='pickup'?'Перевозчик заберёт груз по адресу отправителя и привезёт на свой склад.':'Перевозчик заберёт груз со своего склада и привезёт по адресу получателя.';
+  $('cityScopeNote').textContent=direction+' Здесь сравниваем цену этой услуги в выбранном городе.';
   if(cityState.viewKey!==key){
     cityState.viewKey=key;cityState.view=null;state.matrix=null;state.comparison=null;
     ['matrixBody','mobileMatrixBody','comparisonTable','rateChart','graphLegend','integrationGrid'].forEach(id=>$(id)?.replaceChildren());
@@ -51,12 +51,11 @@ async function loadCityComparison(){
     cityState.failures=0;$('exportButton').disabled=false;
     cityState.view=view;renderComparison(view.comparison);renderMatrix(view.matrix);renderTariffGraph(view.matrix);
     const shared=view.comparison.items.filter(i=>i.price!=null&&i.service_scope==='joint').map(i=>i.company_label);
-    if(shared.length)$('cityScopeNote').textContent+=' Общий тариф забора и доставки: '+shared.join(', ')+'.';
+    if(shared.length)$('cityScopeNote').textContent+=' У некоторых компаний забор и доставка стоят одинаково — это указано в их прайсах.';
     const legacy=view.comparison.items.filter(i=>i.price!=null&&i.service_scope==='legacy_unverified').map(i=>i.company_label);
-    if(legacy.length)$('cityScopeNote').textContent+=' Обновите компанию или повторно примените файл для проверки старых цен: '+legacy.join(', ')+'.';
     renderCitySources(view.sources);clearConnectionError();
     const job=view.job||{},busy=['running','pausing'].includes(job.status);
-    $('cityMessage').textContent=job.message||'';$('collectButton').disabled=busy;$('collectButton').textContent=busy?'Обновляю…':'Обновить онлайн';
+    $('cityMessage').textContent=job.message||(legacy.length?'Для части старых цен нужно повторно применить сохранённый прайс.':'');$('collectButton').disabled=busy;$('collectButton').textContent=busy?'Обновляю…':'Обновить онлайн';
     $('routeStopButton').hidden=!busy;$('routeStopButton').disabled=job.status==='pausing';
     $('citySelect').disabled=busy;$('cityService').disabled=false;
     if(busy)cityState.timer=setTimeout(loadCityComparison,5000);

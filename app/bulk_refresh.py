@@ -29,7 +29,7 @@ ACTIVE={'queued','running','pausing'}
 WEIGHTS=[p['id'] for p in e.COMMON_PROFILES if not p.get('is_minimum_profile')]
 PART_SIZE=200
 SINGLE_WORKBOOK_LIMIT=400
-EXPORT_SCHEMA=670
+EXPORT_SCHEMA=680
 
 
 def now():return datetime.now().astimezone().isoformat(timespec='seconds')
@@ -125,7 +125,10 @@ class BulkManager:
             ''')
             db.execute("UPDATE jobs SET status='paused',message='Приложение перезапущено. Нажмите «Продолжить». ' WHERE status IN ('queued','running','pausing')")
             db.execute("UPDATE routes SET state='pending' WHERE state='running'")
-            db.execute("UPDATE jobs SET export_status='error',message='Выгрузка прервана перезапуском. Повторите создание Excel.' WHERE export_status='running'")
+            for interrupted in db.execute("SELECT id,config FROM jobs WHERE export_status='running' OR (export_status='error' AND message LIKE ?)",('Выгрузка прервана перезапуском%',)).fetchall():
+                config=json.loads(interrupted['config']);config['export_interrupted']=True
+                db.execute("UPDATE jobs SET export_status='error',config=?,message='Сервер перезапустился при создании Excel. Цены сохранены; восстанавливаю выгрузку.' WHERE id=?",
+                           (json.dumps(config,ensure_ascii=False),interrupted['id']))
             # Old work is preserved, but an export with old placeholders must
             # never remain downloadable after the comparison semantics change.
             for job in db.execute('SELECT id,config FROM jobs').fetchall():
@@ -252,7 +255,13 @@ class BulkManager:
         except (TypeError,ValueError):seconds=480
         self._started=time.monotonic();self._deadline=self._started+seconds
         with session(seconds=seconds,should_stop=self._stop_event.is_set):
-            self._run_with_documents(ident)
+            export_ready=self._run_with_documents(ident)
+        # Close download/parser caches and worker contexts before opening the
+        # large workbook. Their simultaneous peaks can restart a small server.
+        if export_ready:
+            import gc
+            e._cached_json.cache_clear();gc.collect()
+            self.prepare_export(ident)
 
     def _run_with_documents(self,ident):
         from concurrent.futures import ThreadPoolExecutor,as_completed
@@ -271,7 +280,7 @@ class BulkManager:
                 with self.db() as db:
                     db.execute("UPDATE routes SET state='done' WHERE job=?",(ident,))
                     db.execute("UPDATE jobs SET status='done',message='Создаю Excel из сохранённых цен. Запросов к сайтам нет.',updated_at=? WHERE id=?",(now(),ident))
-                self.prepare_export(ident);return
+                return True
             completed={r['idx']:set() for r in routes}
             for r in checks:completed[r['idx']].add(r['company'])
             stop_event=self._stop_event
@@ -340,7 +349,7 @@ class BulkManager:
                               pending_checks=pending,blocked_sources=blocked)
                 db.execute('UPDATE jobs SET status=?,config=?,message=?,updated_at=? WHERE id=?',
                            ('done' if full else 'paused',json.dumps(config,ensure_ascii=False),message,now(),ident))
-            if not paused_by_user:self.prepare_export(ident)
+            return not paused_by_user
         except Exception as exc:
             with self.db() as db:
                 db.execute("UPDATE routes SET state='pending' WHERE job=? AND state='running'",(ident,))
@@ -403,13 +412,37 @@ class BulkManager:
             output=fill_document_gaps(output,imports,o,d)
         return output
 
-    def prepare_export(self,ident):
+    def recover_export(self):
+        """One automatic retry of the latest interrupted export per job.
+
+        Do not launch collection, or create an endless OOM/restart loop.
+        Manual retry resets the allowance after the operator fixes the host.
+        """
+        with self.guard:
+            if self.active() or self.route_busy() or self.export_worker and self.export_worker.is_alive():return None
+            with self.db() as db:
+                rows=db.execute("SELECT id,config FROM jobs WHERE export_status='error' ORDER BY created_at DESC,rowid DESC").fetchall()
+                for row in rows:
+                    config=json.loads(row['config'])
+                    if not config.get('export_interrupted'):continue
+                    if config.get('export_recovery_attempts',0)>=1:
+                        db.execute("UPDATE jobs SET message='Сервер повторно прервал создание Excel. Цены сохранены. Нажмите «Обновить файл Excel»; при повторении проверьте память и перезапуски сервера в Render.' WHERE id=?",(row['id'],))
+                        return None
+                    ident=row['id'];break
+                else:return None
+            return self.prepare_export(ident,automatic=True)
+
+    def prepare_export(self,ident,*,automatic=False):
         with self.guard:
             job=self._job(ident)
             if self.active() or self.route_busy():raise BusyError('Сначала дождитесь окончания обновления или остановите сбор')
             if self.export_worker and self.export_worker.is_alive():raise BusyError('Excel уже создаётся')
             with self.db() as db:
-                db.execute("UPDATE jobs SET export_status='running',export_file=NULL WHERE id=?",(ident,))
+                config=json.loads(job['config'])
+                config['export_interrupted']=False
+                config['export_recovery_attempts']=config.get('export_recovery_attempts',0)+1 if automatic else 0
+                db.execute("UPDATE jobs SET export_status='running',export_file=NULL,config=?,message=? WHERE id=?",
+                           (json.dumps(config,ensure_ascii=False),'Восстанавливаю Excel из сохранённых цен. Загрузка прайсов не требуется.' if automatic else 'Создаю Excel из сохранённых цен.',ident))
             self.export_worker=threading.Thread(target=self._export,args=(ident,),daemon=True,name='tariffs-excel')
             self.export_worker.start()
         return self.status(ident)
