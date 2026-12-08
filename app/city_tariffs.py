@@ -156,6 +156,10 @@ def parse(raw,filename,company,city):
     if company in {'Werner','Главтрасса'}:result=parse_fixed_workbook(raw,company,city)
     elif company=='Возовоз':result=parse_vozovoz(raw,city)
     elif company=='ДЛ':result=parse_dellin(raw,city)
+    elif company=='ПЭК':
+        if not filename.lower().endswith(('.xls','.xlsx')):raise ValueError('ПЭК: для городских тарифов нужен Excel с разделом «Забор и доставка» или городской шаблон Excel/CSV. Этот формат PDF пока не подтверждён.')
+        from .pek_city_documents import parse_workbook
+        result=parse_workbook(raw,city)
     else:
         from .city_sources import parse_workbook,parse_kit
         result=parse_kit(raw,city) if company=='КИТ' else parse_workbook(raw,company,city)
@@ -258,7 +262,7 @@ def comparison(city,service='pickup',companies=None,profile='w100'):
     with (cloud_db.read_transaction() if cloud_db.enabled() else nullcontext()):
         stored=data_store.read_json_many({path(c,city):{} for c in selected}) if cloud_db.enabled() else None
         saved={c:status(c,city,stored[path(c,city)] if stored is not None else None) for c in selected}
-    matrix=[]
+    matrix=[];different=set();available=set()
     # Removing a file from the common library disables its city prices too.
     from . import price_library
     with price_library.db() as db:
@@ -269,10 +273,18 @@ def comparison(city,service='pickup',companies=None,profile='w100'):
     saved={c:revalidate(c,city,data) for c,data in saved.items()}
     for p in e.COMMON_PROFILES:
         items=[city_quote(c,city,service,p,saved[c]) for c in selected]
+        opposite='delivery' if service=='pickup' else 'pickup'
+        for item,c in zip(items,selected):
+            other=city_quote(c,city,opposite,p,saved[c])
+            if item['price'] is not None or other['price'] is not None:available.add(c)
+            if item['price']!=other['price']:different.add(c)
         matrix.append({'profile':dict(p),'items':items})
     picked=next(r for r in matrix if r['profile']['id']==profile)
     return {'comparison':{'city':city,'service':service,'origin':city,'destination':city,'profile_id':profile,
+        'city_services_equal':bool(available) and not different,
         'range_weight':picked['profile']['range_weight'],'items':picked['items']},
+        'service_summary':{'has_prices':bool(available),'identical':bool(available) and not different,
+                           'different_companies':[c for c in selected if c in different]},
         'matrix':{'city':city,'service':service,'profiles':matrix},
         'sources':[{'id':c,'label':e.COMPANY_LABELS[c],'status':saved[c]['status'],
              'rows':len(saved[c].get('rows',[])),'message':saved[c].get('message',''),

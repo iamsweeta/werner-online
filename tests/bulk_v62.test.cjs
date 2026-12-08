@@ -13,11 +13,11 @@ const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return{p
  // Applying a document refreshes the selected historical job, not the newest job.
  let requested;w.getJSON=async url=>{requested=url;return{...job('selected'),export_outdated:true,download_url:null}};
  w.renderBulk(job('selected'));await w.refreshBulkAfterDocuments();
- assert.equal(requested,'/api/bulk/selected');assert.equal(w.bs.job.job_id,'selected');assert.equal($('bulkDownload').hidden,true);
+ assert.equal(requested,'/api/bulk/selected');assert.equal(w.bs.job.job_id,'selected');assert.equal($('bulkDownload').hasAttribute('href'),false);
  // An in-flight refresh is ignored after another view has been selected.
  const slow=deferred();w.getJSON=async()=>slow.promise;
  const refresh=w.refreshBulkAfterDocuments();w.bs.viewSeq++;w.renderBulk(job('other'));
  slow.resolve(job('selected'));await refresh;assert.equal(w.bs.job.job_id,'other');
- w.renderBulk({status:'idle'});assert.equal($('bulkDownload').hidden,true);assert.equal($('bulkDownload').hasAttribute('href'),false);assert.equal($('bulkProgress').hidden,true);
+ w.renderBulk({status:'idle'});assert.equal($('bulkDownload').hasAttribute('href'),false);assert.equal($('bulkDownload').hasAttribute('href'),false);assert.equal($('bulkProgress').hidden,true);
  dom.window.close();console.log('PASS: stale monitor responses, selected history refresh, stale refresh exclusion and idle controls');
 })().catch(e=>{console.error(e);process.exit(1)});

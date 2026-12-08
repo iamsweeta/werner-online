@@ -26,7 +26,7 @@ async function initCity(){
     let saved={};try{saved=JSON.parse(localStorage.getItem('tariff-city-v65')||'{}');}catch{}
     const city=saved.city||$('originSelect').value;
     if([...$('citySelect').options].some(o=>o.value===city))$('citySelect').value=city;
-    if(['pickup','delivery'].includes(saved.service))$('cityService').value=saved.service;
+    $('cityService').value=['pickup','delivery'].includes(saved.service)?saved.service:'delivery';
     cityState.ready=true;
   }
   await loadCityComparison();
@@ -50,8 +50,12 @@ async function loadCityComparison(){
     if(view.comparison?.service!==service||view.comparison?.city!==$('citySelect').value)throw new Error('Ответ относится к другой услуге или городу. Повторите выбор.');
     cityState.failures=0;$('exportButton').disabled=false;
     cityState.view=view;renderComparison(view.comparison);renderMatrix(view.matrix);renderTariffGraph(view.matrix);
+    const serviceSummary=view.service_summary;
+    if($('cityServiceOptions'))$('cityServiceOptions').hidden=!!serviceSummary&&(!serviceSummary.has_prices||serviceSummary.identical);
     const shared=view.comparison.items.filter(i=>i.price!=null&&i.service_scope==='joint').map(i=>i.company_label);
     if(shared.length)$('cityScopeNote').textContent+=' У некоторых компаний забор и доставка стоят одинаково — это указано в их прайсах.';
+    if(serviceSummary?.identical)$('cityScopeNote').textContent='Один забор или доставка между адресом и складом перевозчика. В загруженных тарифах цена обеих услуг одинакова.';
+    else if(serviceSummary?.different_companies?.length)$('cityScopeNote').textContent=direction+' Для части компаний цены различаются — услугу можно уточнить выше.';
     const legacy=view.comparison.items.filter(i=>i.price!=null&&i.service_scope==='legacy_unverified').map(i=>i.company_label);
     renderCitySources(view.sources);clearConnectionError();
     const job=view.job||{},busy=['running','pausing'].includes(job.status);

@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {JSDOM}=require('jsdom');const root=path.resolve(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'static/index.html'),'utf8');
-const script=['workspace.js','app.js'].map(f=>fs.readFileSync(path.join(root,'static',f),'utf8')).join('\n');
+const script=['workspace.js','app.js','city.js'].map(f=>fs.readFileSync(path.join(root,'static',f),'utf8')).join('\n');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn){for(let i=0;i<400;i++){if(fn())return;await pause(5)}throw Error('UI state timeout');}
 (async()=>{
@@ -13,7 +13,7 @@ async function until(fn){for(let i=0;i<400;i++){if(fn())return;await pause(5)}th
  let job={status:'idle'},files=[],routeCollect=0,starts=[],commits=0,previewPolls=0;
  const response=data=>({ok:true,json:async()=>data});
  const originalTimeout=w.setTimeout.bind(w);w.setTimeout=(fn,ms,...args)=>originalTimeout(fn,[1200,2500].includes(ms)?10:ms,...args);
- const documentJob={token:'a'.repeat(32),status:'ready',company:'Werner',filename:'test.csv',values_count:2,warnings:['Проверьте дату'],errors:[],routes:[{origin:'Казань',destination:'Москва',meta:{source_row:2},values:{w100:{price:1234.5}}},{origin:'Москва',destination:'Казань',meta:{},values:{w100:{price:2200}}}]};
+ const documentJob={token:'a'.repeat(32),status:'ready',company:'Werner',filename:'test.csv',values_count:2,warnings:['Проверьте дату'],errors:[],routes:[{origin:'Казань',destination:'Москва',meta:{source_row:2},values:{w100:{price:1234.5,rate_per_kg:1234.5}}},{origin:'Москва',destination:'Казань',meta:{},values:{w100:{price:2200,rate_per_kg:2200}}}]};
  w.fetch=async(url,request={})=>{
   const p=new URL(url,w.location.href).pathname;
   if(p==='/api/options')return response(options);
@@ -22,8 +22,8 @@ async function until(fn){for(let i=0;i<400;i++){if(fn())return;await pause(5)}th
   if(p==='/api/active-collect')return response({status:'idle'});
   if(p==='/api/collect'){routeCollect++;return response({status:'fresh'});}
   if(p==='/api/bulk/plan')return response({routes:254,companies:17,checks:4318,export_parts:1});
-  if(p==='/api/bulk'&&request.method==='POST'){
-   starts.push(JSON.parse(request.body));job={job_id:'bulk-test',mode:starts.at(-1).mode,status:'done',total_routes:254,completed_routes:254,total_checks:4318,completed_checks:4318,companies:['Werner','ДЛ'],outcomes:{saved:4318},percent:100,export_status:'ready',recent:[],download_url:'/api/bulk/bulk-test/download'};return response(job);
+  if(p==='/api/bulk/download'&&request.method==='POST'){
+   starts.push(JSON.parse(request.body));job={job_id:'bulk-test',mode:'saved',status:'done',total_routes:254,completed_routes:254,total_checks:4318,completed_checks:4318,companies:['Werner','ДЛ'],outcomes:{saved:4318},percent:100,export_status:'ready',recent:[],download_url:'/api/bulk/bulk-test/download'};return response(job);
   }
   if(p==='/api/bulk'||p==='/api/bulk/bulk-test')return response(job);
   if(p==='/api/price-documents')return response({files});
@@ -39,12 +39,12 @@ async function until(fn){for(let i=0;i<400;i++){if(fn())return;await pause(5)}th
   if(p.startsWith('/api/price-documents/')&&request.method==='DELETE'){files=[];return response({ok:true});}
   throw Error('Unexpected '+url);
  };
- w.eval(script);await until(()=>!$('bulkStartButton').disabled&&$('documentCompany').options.length===2);
+ w.eval(script.replaceAll('window.location.href=','window.__navigation='));await until(()=>!$('bulkStartButton').disabled&&$('documentCompany').options.length===2);
  assert.equal($('bulkPanel').hidden,true);assert.equal($('routeWorkspace').hidden,false);assert.equal($('documentsPanel').hidden,true);$('bulkOpenButton').click();
  await pause(25);assert.equal(routeCollect,0,'primary report must not launch hidden route refresh');
  assert.equal(w.document.documentElement.dataset.theme,'light');$('themeButton').click();assert.equal(w.document.documentElement.dataset.theme,'dark');assert.match($('themeButton').textContent,/Светлая/);
  $('themeButton').click();assert.equal(w.document.documentElement.dataset.theme,'light');
- $('bulkSavedButton').click();await until(()=>starts.length===1&&!$('bulkDownload').hidden);assert.equal(starts[0].mode,'saved');
+ $('bulkDownload').click();await until(()=>starts.length===1&&w.__navigation);assert.equal(starts[0].scope,'reference');
  $('bulkDocumentsButton').click();assert.equal($('documentsPanel').hidden,false);assert.equal($('bulkPanel').hidden,true);
  assert.match($('documentGuide').textContent,/Скачать прайс компании/);assert.equal($('documentGuide').querySelector('a').getAttribute('href'),'https://example.invalid/tariffs');
  w.selectDocument(new w.File(['fixture'],'test.csv',{type:'text/csv'}));$('documentParseButton').click();
@@ -52,14 +52,14 @@ async function until(fn){for(let i=0;i<400;i++){if(fn())return;await pause(5)}th
  assert.equal($('documentCommitButton').disabled,true);assert.equal($('documentRoutePreview').options.length,2);
  assert.match($('documentPriceRows').textContent,/1\s234,5/,'preview preserves kopecks');
  $('documentRoutePreview').value='1';$('documentRoutePreview').dispatchEvent(new w.Event('change'));assert.match($('documentPriceRows').textContent,/2\s200/);
- documentJob.conflicts=[{id:'0',origin:'Казань',destination:'Москва',profile_id:'w100',options:[{price:1234.5,original_filename:'first.csv'},{price:777.7,original_filename:'second.csv'}]}];
+ documentJob.conflicts=[{id:'0',origin:'Казань',destination:'Москва',profile_id:'w100',options:[{price:1234.5,rate_per_kg:1234.5,original_filename:'first.csv'},{price:777.7,rate_per_kg:777.7,original_filename:'second.csv'}]}];
  w.selectDocuments([new w.File(['fixture'],'first.csv'),new w.File(['fixture'],'second.csv')]);$('documentParseButton').click();
  await until(()=>!$('documentPreview').hidden&&!$('documentParseButton').disabled);assert.equal($('documentConflicts').hidden,false);assert.match($('documentPriceRows').textContent,/Выберите цену/);
  $('documentConfirmed').checked=true;$('documentConfirmed').dispatchEvent(new w.Event('change'));assert.equal($('documentCommitButton').disabled,true);
  const choice=$('documentConflictChoices').querySelector('select');choice.value='1';choice.dispatchEvent(new w.Event('change'));
  assert.match($('documentPriceRows').textContent,/777,7/);assert.equal($('documentCommitButton').disabled,false);
  $('documentCommitButton').click();await until(()=>commits===1&&$('documentPreview').hidden&&$('documentsList').textContent.includes('test.csv'));
- await until(()=>$('bulkDownload').hidden);assert.match($('bulkStatus').textContent,/Пересоберите/);assert.equal($('bulkExportButton').hidden,false);
+ await until(()=>!$('bulkDownload').hasAttribute('href'));assert.equal($('bulkDownload').hidden,false);assert.equal($('bulkExportButton'),null);
  assert.equal($('documentsList').querySelector('a').getAttribute('href'),'/api/import-file/'+documentJob.token+'.csv');
  $('routeTab').click();assert.equal($('routeWorkspace').hidden,false);await pause(20);assert.equal(routeCollect,0,'opening the route never starts a collection');
  assert.match(w.exportExcel.toString(),/\/api\/export\/route\?/);

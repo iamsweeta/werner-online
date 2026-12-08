@@ -10,7 +10,7 @@ async function until(fn){for(let i=0;i<400;i++){if(fn())return;await pause(5)}th
 (async()=>{
  const dom=new JSDOM(html,{url:'http://localhost:8423',runScripts:'outside-only'}),w=dom.window,$=id=>w.document.getElementById(id);
  w.AbortController=AbortController;w.localStorage.setItem('tariff-auto-refresh-v424','0');
- const originalTimeout=w.setTimeout.bind(w);w.setTimeout=(fn,ms,...args)=>originalTimeout(fn,ms===2500?15:ms,...args);
+ const originalTimeout=w.setTimeout.bind(w);w.setTimeout=(fn,ms,...args)=>originalTimeout(fn,[2500,5000,10000,60000].includes(ms)?15:ms,...args);
  const profiles=[{id:'w100',label:'100 кг',weight_kg:100,description:'100 кг',range_weight:'100 кг'}];
  const options={origins:['Москва','Санкт-Петербург','Казань'],destinations:['Москва','Казань'],selected_origin:'Санкт-Петербург',selected_destination:'Москва',companies:[{id:'Werner',label:'Werner'},{id:'ДЛ',label:'ДЛ'}],profiles,integrations:[],integration_status:{}};
  let job={status:'idle'},starts=[],actions=[],plans=[],routeCollect=0;
@@ -28,7 +28,7 @@ async function until(fn){for(let i=0;i<400;i++){if(fn())return;await pause(5)}th
   if(p==='/api/bulk'||p==='/api/bulk/bulk-test')return response(job);
   if(p.startsWith('/api/bulk/bulk-test/')){
    const action=p.split('/').pop();actions.push(action);
-   if(action==='pause')job=status('paused',{completed_routes:2,completed_checks:36,outcomes:{complete:30,failed:6}});
+   if(action==='pause')job=status('paused',{completed_routes:2,completed_checks:36,outcomes:{complete:30,failed:6},pending_checks:4282});
    else if(action==='resume'||action==='retry')job=status('running',{completed_routes:2,completed_checks:36});
    else if(action==='export')job=status('paused',{completed_routes:2,completed_checks:36,export_status:'running'});
    return response(job);
@@ -43,13 +43,13 @@ async function until(fn){for(let i=0;i<400;i++){if(fn())return;await pause(5)}th
  assert.equal($('bulkStartButton').disabled,true);assert.equal($('collectButton').disabled,true);
  assert.equal($('autoRefreshToggle'),null,'collection only starts on explicit request');
  await pause(20);assert.equal(routeCollect,0);
- $('bulkPauseButton').click();await until(()=>!$('bulkResumeButton').hidden);
- assert.equal($('bulkPauseButton').hidden,true);assert.equal($('bulkRetryButton').hidden,false);
- $('bulkResumeButton').click();await until(()=>!$('bulkPauseButton').hidden);
+ $('bulkPauseButton').click();await until(()=>$('bulkStartButton').textContent.includes('Продолжить'));
+ assert.equal($('bulkPauseButton').hidden,true);assert.equal($('bulkRetryButton'),null);
+ $('bulkStartButton').click();await until(()=>!$('bulkPauseButton').hidden);
  job=status('done',{completed_routes:254,completed_checks:4318,export_status:'running',percent:100,outcomes:{complete:4294,failed:24}});
  await until(()=>$('bulkStatus').textContent.includes('Создаётся Excel'));assert.equal($('bulkStartButton').disabled,true);
  job={...job,export_status:'ready',download_url:'/api/bulk/bulk-test/download',recent:[{company:'ДЛ',origin:'Москва',destination:'Казань',status:'failed',exact_weights:0,message:'<script>alert(1)</script>'}]};
- await until(()=>!$('bulkDownload').hidden);
+ await until(()=>$('bulkDownload').hasAttribute('href'));
  assert.equal($('bulkDownload').getAttribute('href'),'/api/bulk/bulk-test/download');
  assert.equal($('bulkRecent').querySelector('script'),null);
  $('bulkScope').value='all';$('bulkScope').dispatchEvent(new w.Event('change'));

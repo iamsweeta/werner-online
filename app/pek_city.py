@@ -106,7 +106,8 @@ class PublicClient:
         with self.session.get(url, params=params, timeout=bounded_timeout(self.timeout), verify=True,
                               allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
-                raise RuntimeError(f'ПЭК: официальный API недоступен (HTTP {response.status_code}). Ранее сохранённые цены остаются доступны. Можно применить городской прайс из файла.')
+                stage='справочник городов' if url==TOWNS else 'расчёт забора и доставки'
+                raise RuntimeError(f'ПЭК: не отвечает {stage} (HTTP {response.status_code}). Сохранённые цены остаются. В «Прайсы для этого города» примените городской Excel ПЭК или заполненный шаблон.')
             raw = bytearray()
             for block in response.iter_content(65536):
                 raw.extend(block)

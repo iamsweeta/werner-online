@@ -10,7 +10,7 @@ function setWorkspace(name,{focus=false,refresh=true}={}){
   Object.entries(panels).forEach(([key,id])=>wsEl(id).hidden=key!==name);
   if(name==='route'||name==='city'){wsEl(name==='city'?'cityPanel':'routeWorkspace').appendChild(wsEl('comparisonWorkspace'));configureComparisonContext(name);}
   document.querySelectorAll('[data-workspace]').forEach(btn=>{const on=btn.dataset.workspace===name;btn.classList.toggle('active',on);btn.setAttribute('aria-selected',String(on));btn.tabIndex=on?0:-1;});
-  const labels={city:['Отправка по городу','Сравните цены на забор или доставку груза в одном городе'],bulk:['Большая таблица','Обновление тарифов в формате заказчика'],route:['Один маршрут','Сравнение компаний и отдельный Excel'],documents:['Прайс-листы','Документы для заполнения недостающих цен']};
+  const labels={city:['Доставка по городу','Тарифы перевозчиков в пределах одного города'],bulk:['Большая таблица','Обновление тарифов в формате заказчика'],route:['Один маршрут','Сравнение компаний и отдельный Excel'],documents:['Прайс-листы','Документы для заполнения недостающих цен']};
   wsEl('workspaceTitle').textContent=labels[name][0];wsEl('workspaceSubtitle').textContent=labels[name][1];
   if(focus)wsEl('workspaceTitle').focus({preventScroll:true});
   if(name==='city'&&typeof initCity==='function')initCity();
@@ -219,7 +219,7 @@ wsEl('documentConfirmed').addEventListener('change',()=>documentBusy(documentSta
 wsEl('documentCommitButton').addEventListener('click',commitPriceDocument);
 wsEl('documentWorkbookButton').addEventListener('click',()=>{window.location.href='/api/price-documents/template?'+new URLSearchParams({company:wsEl('documentCompany').value,origin:wsEl('documentOrigin').value});});
 wsEl('documentTemplateButton').addEventListener('click',downloadCSVTemplate);
-wsEl('bulkSavedButton').addEventListener('click',()=>bulkAction('saved'));
+
 const dropzone=wsEl('documentDropzone');
 ['dragenter','dragover'].forEach(type=>dropzone.addEventListener(type,event=>{event.preventDefault();if(!documentState.busy)dropzone.classList.add('drag-over');}));
 ['dragleave','drop'].forEach(type=>dropzone.addEventListener(type,event=>{event.preventDefault();dropzone.classList.remove('drag-over');}));
@@ -306,6 +306,7 @@ async function loadBulkHistory(){
     wsEl('bulkHistory').querySelectorAll('[data-history-job]').forEach(button=>button.addEventListener('click',async()=>{
       if(state.bulkActive||bulkState.requesting||bulkState.job?.export_status==='running'){toast('Дождитесь создания Excel или остановите текущую загрузку.');return;}
       ++bulkState.viewSeq;stopBulkMonitor();
+      bulkState.selectHistoryJob=button.dataset.historyJob;
       monitorBulk(button.dataset.historyJob);
     }));
   }catch{wsEl('bulkHistory').textContent='История временно недоступна. Сохранённые цены остаются в таблице.';}

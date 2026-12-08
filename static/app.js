@@ -244,7 +244,7 @@ function renderComparison(data){
   $('updatedAt').textContent=savedTimes.length?'Сохранено · '+new Date(savedTimes[0]).toLocaleString('ru-RU'):'Цены ещё не загружены';
   $('updatedAt').title='Последние успешные данные сохраняются без срока удаления. Нажмите «Обновить онлайн», когда нужны новые цены.';
   const selectedProfile=(state.options?.profiles||[]).find(p=>p.id===data.profile_id)||{}; const unit=activeUnit(selectedProfile); $('summaryTitle').textContent=`${data.range_weight} · ${selectedProfile.tariff_type||'Тариф'} · ${unit}`;
-  $('summaryRoute').textContent=data.city?`${data.city} · ${data.service==='delivery'?'Доставка':'Забор'}`:`${data.origin} → ${data.destination}`;
+  $('summaryRoute').textContent=data.city?`${data.city} · ${data.city_services_equal?'Доставка по городу':data.service==='delivery'?'Доставка':'Забор'}`:`${data.origin} → ${data.destination}`;
   const items=data.items||[];
   const selected=items.length;
   const visibleItems=items.filter(visiblePrice);
@@ -451,18 +451,25 @@ function bulkBody(){
   const destinations=[...$('bulkDestinations').selectedOptions].map(x=>x.value);
   return {scope,...(scope==='origins'?{origins,...(destinations.length?{destinations}:{})}:{})};
 }
+function bulkMatchesSelection(job){
+  if(!job?.job_id)return false;
+  const body=bulkBody();if((job.scope||'reference')!==body.scope)return false;
+  const same=(a,b)=>JSON.stringify([...(a||[])].sort())===JSON.stringify([...(b||[])].sort());
+  return body.scope!=='origins'||same(body.origins,job.origins)&&same(body.destinations,job.destinations);
+}
+function bulkCanResume(job){return bulkMatchesSelection(job)&&job.mode!=='saved'&&['paused','error'].includes(job.status)&&Number(job.pending_checks)>0;}
 function bulkControls(){
   const job=bulkState.job||{};
   const active=['queued','running','pausing'].includes(job.status);
   const exporting=job.export_status==='running';
   state.bulkActive=active;
   $('bulkStartButton').disabled=active||exporting||bulkState.requesting||!bulkState.planReady;
-  if($('bulkSavedButton'))$('bulkSavedButton').disabled=$('bulkStartButton').disabled;
-  ['bulkScope','bulkOrigins','bulkDestinations'].forEach(id=>$(id).disabled=active||bulkState.requesting);
+  $('bulkStartButton').textContent=bulkCanResume(job)?'Продолжить обновление':'Обновить цены';
+  ['bulkScope','bulkOrigins','bulkDestinations'].forEach(id=>$(id).disabled=active||exporting||bulkState.requesting);
   $('bulkPauseButton').hidden=!active;$('bulkPauseButton').disabled=job.status==='pausing'||bulkState.requesting;
-  $('bulkResumeButton').hidden=!['paused','error'].includes(job.status);$('bulkResumeButton').disabled=exporting||bulkState.requesting;
-  $('bulkRetryButton').hidden=active||!(job.outcomes?.failed||job.outcomes?.partial);$('bulkRetryButton').disabled=exporting||bulkState.requesting;
-  $('bulkExportButton').hidden=active||!job.job_id||(!job.export_outdated&&!['paused','error'].includes(job.status)&&job.export_status!=='error');$('bulkExportButton').disabled=exporting||bulkState.requesting;
+  const download=$('bulkDownload'),disabled=active||exporting||bulkState.requesting||!bulkState.planReady;
+  download.hidden=false;download.setAttribute('aria-disabled',String(disabled));download.tabIndex=disabled?-1:0;
+  download.classList.toggle('disabled',disabled);download.textContent=exporting?'Создаётся Excel…':'Скачать Excel';
   $('collectButton').disabled=active||state.refreshLocked;
   if(active)$('collectButton').textContent='Идёт общий сбор';else if(!state.refreshLocked)$('collectButton').textContent='Обновить онлайн';
 }
@@ -474,27 +481,33 @@ async function updateBulkPlan(){
     const plan=await getJSON('/api/bulk/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(bulkBody())});
     if(seq!==bulkState.planSeq)return;
     const n=x=>Number(x).toLocaleString('ru-RU');
-    $('bulkPlan').textContent=`${n(plan.routes)} маршрутов · ${plan.companies} компаний · ${n(plan.checks)} проверок компаний. ${plan.export_parts===1?'Один Excel по образцу.':`ZIP с ${plan.export_parts} файлами Excel по образцу.`} Общие прайсы используются сразу для всех направлений. Доступность цен зависит от перевозчика.`;
+    $('bulkPlan').textContent=`${n(plan.routes)} маршрутов · ${plan.companies} компаний · ${plan.export_parts===1?'Excel по форме заказчика':`ZIP: ${plan.export_parts} файлов Excel`}`;
     bulkState.planReady=true;
   }catch(e){if(seq===bulkState.planSeq)$('bulkPlan').textContent=e.message;}
-  finally{if(seq===bulkState.planSeq)bulkControls();}
+  finally{if(seq===bulkState.planSeq){bulkControls();if(bulkState.job)renderBulk(bulkState.job);}}
 }
 function exportingStatus(job){return job.export_status==='running'?'Создаю Excel из сохранённых цен.':job.export_status==='ready'?'Excel из сохранённых цен готов.':job.export_status==='error'?'Не удалось создать Excel.':'Подготавливаю выгрузку.';}
 function renderBulk(job){
-  bulkState.job=job;bulkControls();if(typeof renderCoverage==='function')renderCoverage(job);
-  if(job.status==='idle'){
-    $('bulkDownload').hidden=true;$('bulkDownload').removeAttribute('href');
+  bulkState.job=job;bulkControls();const matches=bulkMatchesSelection(job);
+  if(typeof renderCoverage==='function')renderCoverage(matches?job:{status:'idle'});
+  const dates=job.price_dates,node=$('bulkPriceDates');
+  if(node){node.hidden=!matches||!dates?.oldest;node.textContent=dates?.oldest?`Данные получены: ${new Date(dates.oldest).toLocaleDateString('ru-RU')} — ${new Date(dates.newest).toLocaleDateString('ru-RU')}.${dates.older_30_days?` Цен старше 30 дней: ${Number(dates.older_30_days).toLocaleString('ru-RU')}.`:''} Скачивание файла не обновляет цены.`:'';}
+  if(job.status==='idle'||!matches&&!['queued','running','pausing'].includes(job.status)){
+    $('bulkDownload').removeAttribute('href');
     $('bulkProgress').hidden=true;$('bulkResults').hidden=true;$('bulkRecent').textContent='';
-    $('bulkStatus').textContent='Выберите список маршрутов и создайте Excel из сохранённых цен или обновите прайсы онлайн.';return;
+    $('bulkStatus').textContent='«Обновить цены» проверяет сайты. «Скачать Excel» выгружает сохранённые цены, файлы и ручные правки.';return;
   }
   const labels={queued:'В очереди',running:'Идёт сбор',pausing:'Сохраняю проверки перед остановкой',paused:'Пауза',done:'Проверки завершены',error:'Сбор прерван'};
   const current=job.parallel&&job.status==='running'?' Компании обновляются параллельно.':job.current?` Сейчас: ${job.current.origin} → ${job.current.destination}.`:'';
   const outcomes=job.outcomes||{};
   const exportText=job.export_outdated?' Данные изменились. Пересоберите Excel.':job.export_status==='running'?' Создаётся Excel…':job.export_status==='ready'?' Excel готов.':job.export_status==='error'?' Не удалось создать Excel. Можно повторить выгрузку.':'';
-  $('bulkStatus').textContent=job.mode==='saved'?`${exportingStatus(job)} ${job.message||''}`:`${job.mode==='saved'?'Сбор из текущих данных и прайсов':(labels[job.status]||job.status)}. В списке ${job.total_routes} маршрутов. Проверок компаний: ${job.completed_checks}/${job.total_checks}. Полная сетка: ${outcomes.complete||0}; неполные: ${outcomes.partial||0}; ошибки: ${outcomes.failed||0}; без публичного тарифа: ${outcomes.unavailable||0}. ${outcomes.saved?'Обработано из текущих данных: '+outcomes.saved+'. ':''}${current}${exportText} ${job.pending_checks>0?'Осталось проверок: '+job.pending_checks+'. ':''}${job.message||''}`;
+  $('bulkStatus').textContent=job.mode==='saved'?`${exportingStatus(job)} ${job.export_status==='error'?(job.message||''):'Сайты при скачивании не проверяются.'}`:
+    `${labels[job.status]||job.status}. ${job.completed_checks}/${job.total_checks} проверок.${job.pending_checks>0?' Можно продолжить обновление.':''}${exportText}${job.export_status==='error'?' '+(job.message||''):''}`;
   $('bulkProgress').hidden=false;$('bulkProgress').value=job.percent||0;
-  const download=$('bulkDownload');download.hidden=!job.download_url;
-  if(job.download_url){download.href=job.download_url;download.textContent=job.total_routes>400?'Скачать Excel-файлы в ZIP':'Скачать большую таблицу';}
+  const download=$('bulkDownload');
+  if(job.download_url&&matches)download.href=job.download_url;else download.removeAttribute('href');
+  if(bulkState.downloadJob===job.job_id&&job.download_url){bulkState.downloadJob=null;window.location.href=job.download_url;}
+  if(bulkState.downloadJob===job.job_id&&job.export_status==='error')bulkState.downloadJob=null;
   $('bulkResults').hidden=!job.recent?.length;
   const statuses={complete:'Все 28 весов',partial:'Неполная сетка',failed:'Ошибка',unavailable:'Нет публичного тарифа',saved:'Текущие данные и прайсы'};
   $('bulkRecent').innerHTML=(job.recent||[]).map(r=>`<div class="company-progress-row"><strong>${escapeHtml(r.company)} · ${escapeHtml(statuses[r.status]||r.status)}</strong><span>${escapeHtml(r.origin)} → ${escapeHtml(r.destination)}</span><span>Точных весов: ${Number(r.exact_weights)||0}/28 · по запросу: ${Number(r.on_request)||0}</span><small>${escapeHtml(r.checked_at||'')}</small><details><summary>Ответ источника</summary>${escapeHtml(r.message||'')}</details></div>`).join('');
@@ -517,6 +530,14 @@ async function monitorBulk(id){
         await new Promise(r=>setTimeout(r,delay));continue;
       }
       if(seq!==bulkState.monitorSeq)return;
+      if(bulkState.selectHistoryJob===job.job_id){
+        const previous=JSON.stringify(bulkBody());bulkState.selectHistoryJob=null;
+        $('bulkScope').value=job.scope||'reference';
+        for(const [field,values] of [['bulkOrigins',job.origins],['bulkDestinations',job.destinations]])
+          [...$(field).options].forEach(option=>option.selected=(values||[]).includes(option.value));
+        if(previous!==JSON.stringify(bulkBody()))await updateBulkPlan();
+        if(seq!==bulkState.monitorSeq)return;
+      }
       renderBulk(job);
       if(job.completed_checks!==revision){revision=job.completed_checks;if(state.workspace==='route')await compare();}
       if(!['queued','running','pausing'].includes(job.status)&&job.export_status!=='running')break;
@@ -527,6 +548,7 @@ async function monitorBulk(id){
 }
 async function bulkAction(action){
   if(bulkState.requesting)return;
+  if(action==='start'&&bulkCanResume(bulkState.job))action='resume';
   stopBulkMonitor();++bulkState.viewSeq;
   bulkState.requesting=true;bulkControls();
   try{
@@ -534,6 +556,17 @@ async function bulkAction(action){
     const job=await getJSON(url,{method:'POST',headers:{'Content-Type':'application/json'},...(['start','saved'].includes(action)?{body:JSON.stringify({...bulkBody(),...(action==='saved'?{mode:'saved'}:{})})}:{})});
     renderBulk(job);monitorBulk(job.job_id);
   }catch(e){$('bulkStatus').textContent=e.message;toast(e.message);if(bulkState.job?.job_id&&(['queued','running','pausing'].includes(bulkState.job.status)||bulkState.job.export_status==='running'))monitorBulk(bulkState.job.job_id);}
+  finally{bulkState.requesting=false;bulkControls();}
+}
+async function downloadBulkExcel(event){
+  event?.preventDefault();
+  if($('bulkDownload').getAttribute('aria-disabled')==='true'||bulkState.requesting)return;
+  stopBulkMonitor();++bulkState.viewSeq;bulkState.downloadJob=null;bulkState.requesting=true;bulkControls();
+  try{
+    const job=await getJSON('/api/bulk/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(bulkBody())});
+    bulkState.downloadJob=job.job_id;renderBulk(job);
+    if(!job.download_url)monitorBulk(job.job_id);
+  }catch(e){bulkState.downloadJob=null;$('bulkStatus').textContent=e.message;toast(e.message);}
   finally{bulkState.requesting=false;bulkControls();}
 }
 async function initBulk(){
@@ -866,7 +899,9 @@ $('retryFailedButton').addEventListener('click',()=>{const failed=(state.compari
 $('diagnosticsButton').addEventListener('click',()=>{window.location.href='/api/diagnostics/download?'+new URLSearchParams({origin:$('originSelect').value,destination:$('destinationSelect').value,profile:$('profileSelect').value});});
 
 ['bulkScope','bulkOrigins','bulkDestinations'].forEach(id=>$(id).addEventListener('change',updateBulkPlan));
-[['bulkStartButton','start'],['bulkPauseButton','pause'],['bulkResumeButton','resume'],['bulkRetryButton','retry'],['bulkExportButton','export']].forEach(([id,action])=>$(id).addEventListener('click',()=>bulkAction(action)));
+[['bulkStartButton','start'],['bulkPauseButton','pause']].forEach(([id,action])=>$(id).addEventListener('click',()=>bulkAction(action)));
+$('bulkDownload').addEventListener('click',downloadBulkExcel);
+$('bulkDownload').addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' ')downloadBulkExcel(event);});
 $('routeStopButton')?.addEventListener('click',async()=>{if(state.workspace==='city'){await stopCityRefresh();return;}try{renderJob(await getJSON('/api/collect/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin:state.lastJob.origin,destination:state.lastJob.destination})}));}catch(e){toast(e.message);}});
 $('collectButton').addEventListener('click',updateSources); $('exportButton').addEventListener('click',exportExcel); $('themeButton').addEventListener('click',toggleTheme);
 $('bulkDownload')?.addEventListener('click',event=>{if(apiCooldownUntil>Date.now()){event.preventDefault();toast(rateLimitError(apiCooldownUntil-Date.now()).message);}});

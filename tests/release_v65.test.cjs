@@ -47,7 +47,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));async function until(f){for(let
  assert.match($('graphDescription').textContent,/Ставка/);assert.match($('rateChart').textContent,/12/);
  $('heavyRangeTo').value='12';$('heavyRangeTo').dispatchEvent(new w.Event('input'));assert.match($('heavyRangeLabel').textContent,/1.?500/);
  $('matrixBody').querySelector('[data-price-profile="w100"]').click();assert.equal($('manualPriceUnit').value,'rub_per_kg');assert.equal($('manualPriceValue').value,'12');assert.equal($('manualPriceUnit').disabled,true);$('manualPriceClose').click();
- $('cityTab').click();await until(()=>$('matrixBody').rows.length===5&&$('summaryRoute').textContent.includes('Забор'));
+ $('cityTab').click();await until(()=>$('matrixBody').rows.length===5&&$('summaryRoute').textContent.includes('Доставка'));
  assert.equal($('routeWorkspace').hidden,true);assert.equal($('comparisonWorkspace').parentNode.id,'cityPanel');assert.match($('matrixBody').textContent,/123 ₽/);assert.match($('matrixBody').textContent,/7,7 ₽\/кг/);assert.equal(cityRefreshes,0,'opening shows saved data without network refresh');
  $('collectButton').click();await until(()=>cityRefreshes===1&&!$('collectButton').disabled);
  $('importButton').click();await until(()=>$('cityImportSaved').options.length===2);

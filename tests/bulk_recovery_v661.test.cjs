@@ -31,7 +31,7 @@ async function until(f){for(let i=0;i<500;i++){if(f())return;await pause(5);}thr
  w.eval(['workspace.js','app.js','city.js'].map(f=>fs.readFileSync(path.join(root,'static',f),'utf8')).join('\n')+'\nwindow.beginRecovery=async function(){state.workspace="bulk";await loadBulkHistory();document.querySelector("[data-history-job]").click();monitorBulk("seven-hour-job");};');
  await until(()=>!$('bulkStartButton').disabled);enabled=true;
  w.beginRecovery();
- await until(()=>calls>=8&&!$('bulkDownload').hidden);
+ await until(()=>calls>=8&&$('bulkDownload').hasAttribute('href'));
  assert.equal(maxActive,1,'one monitor per job even when started twice');
  assert.equal(calls,8,'six 429 and one 502 recover without abandoning the saved job');
  assert.ok(times[1]-times[0]>=120000,'Retry-After 120 seconds is honored');

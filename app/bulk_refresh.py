@@ -29,7 +29,7 @@ ACTIVE={'queued','running','pausing'}
 WEIGHTS=[p['id'] for p in e.COMMON_PROFILES if not p.get('is_minimum_profile')]
 PART_SIZE=200
 SINGLE_WORKBOOK_LIMIT=400
-EXPORT_SCHEMA=680
+EXPORT_SCHEMA=690
 
 
 def now():return datetime.now().astimezone().isoformat(timespec='seconds')
@@ -175,11 +175,12 @@ class BulkManager:
         outdated=bool(job['export_status']=='ready' and (config.get('export_schema')!=EXPORT_SCHEMA or config.get('export_price_revision')!=e.price_revision() or (config.get('include_imports',True) and config.get('export_document_revision')!=revision())))
         from .data_store import exists
         if job['export_status']=='ready' and not exists(self._export_path(job)):
-            job.update(export_status='error',message='Файл Excel не найден. Сохранённые цены доступны; нажмите «Создать Excel».')
+            job.update(export_status='error',message='Файл Excel не найден. Нажмите «Скачать Excel»: он будет создан из сохранённых цен.')
         job.pop('config');job.pop('export_file')
         total=sum(counts.values());done=counts.get('done',0)
         if config.get('mode')=='saved':outcomes={'saved':done*len(config['companies'])}
-        job.update({'job_id':ident,'scope':config['scope'],'companies':config['companies'],
+        job.update({'job_id':ident,'scope':config['scope'],'origins':config.get('origins'),'destinations':config.get('destinations'),'companies':config['companies'],
+                    'price_dates':config.get('price_dates') if job['export_status']=='ready' and not outdated else None,
                     'collection_seconds':config.get('collection_seconds'),'pending_checks':max(0,total*len(config['companies'])-sum(outcomes.values())),
                     'collection_budget_seconds':480,'blocked_sources':config.get('blocked_sources',{}),
                     'coverage':config.get('coverage') if job['export_status']=='ready' and not outdated else None,
@@ -193,6 +194,31 @@ class BulkManager:
             value=json.loads(zlib.decompress(row['payload']))
             job['recent'].append({k:v for k,v in value.items() if k!='items'})
         return job
+
+    def prepare_download(self,scope='reference',origins=None,destinations=None,*,include_imports=True):
+        """Reuse a current file, rebuild an outdated one, or create a saved-price job.
+
+        Compare the actual route list, so changing a selector cannot download a
+        previous report with a different set of destinations. Never collect online.
+        """
+        routes=plan_routes(scope,origins,destinations)
+        with self.guard:
+            if self.active() or self.route_busy():raise BusyError('Дождитесь обновления или нажмите «Остановить». Полученные цены сохранятся.')
+            if self.export_worker and self.export_worker.is_alive():raise BusyError('Excel уже создаётся. Дождитесь готовности файла.')
+            with self.db() as db:
+                jobs=db.execute('SELECT id,config FROM jobs ORDER BY created_at DESC,rowid DESC LIMIT 20').fetchall()
+                match=None
+                for job in jobs:
+                    config=json.loads(job['config'])
+                    if config.get('scope')!=scope:continue
+                    if bool(config.get('include_imports',True))!=bool(include_imports):continue
+                    actual=[(r['origin'],r['destination']) for r in db.execute('SELECT origin,destination FROM routes WHERE job=? ORDER BY idx',(job['id'],)).fetchall()]
+                    if actual==routes:match=job['id'];break
+            if match:
+                status=self.status(match)
+                if status.get('download_url'):return status
+                return self.prepare_export(match)
+            return self.start(scope,origins,destinations,mode='saved',include_imports=include_imports)
 
     def start(self,scope='reference',origins=None,destinations=None,*,mode='online',include_imports=True):
         if mode not in {'online','saved'}:raise ValueError('Неизвестный режим отчёта')
@@ -426,7 +452,7 @@ class BulkManager:
                     config=json.loads(row['config'])
                     if not config.get('export_interrupted'):continue
                     if config.get('export_recovery_attempts',0)>=1:
-                        db.execute("UPDATE jobs SET message='Сервер повторно прервал создание Excel. Цены сохранены. Нажмите «Обновить файл Excel»; при повторении проверьте память и перезапуски сервера в Render.' WHERE id=?",(row['id'],))
+                        db.execute("UPDATE jobs SET message='Сервер повторно прервал создание Excel. Цены сохранены. Нажмите «Скачать Excel»; при повторении проверьте память и перезапуски сервера в Render.' WHERE id=?",(row['id'],))
                         return None
                     ident=row['id'];break
                 else:return None
@@ -457,6 +483,8 @@ class BulkManager:
             from .document_imports import revision
             document_revision=revision()
             price_revision=e.price_revision()
+            from .price_dates import PriceDates
+            price_dates=PriceDates()
             routes=all_routes
             part_size=len(routes) if len(routes)<=SINGLE_WORKBOOK_LIMIT else PART_SIZE
             parts=[routes[i:i+part_size] for i in range(0,len(routes),part_size)]
@@ -492,6 +520,7 @@ class BulkManager:
                         for item in row['items']:
                             key=('manual' if item.get('manual') else 'document' if item.get('uploaded') else 'online' if item.get('collected_online') else 'saved') if tariff_value(item,row['profile']) is not None else 'missing'
                             coverage[item['company']][key]+=1
+                            if key!='missing':price_dates.add(item.get('captured_at'))
                     if (index[(o,d)]+1)%25==0:
                         with self.db() as db:
                             db.execute('UPDATE jobs SET message=? WHERE id=?',
@@ -524,6 +553,7 @@ class BulkManager:
                 config['export_price_revision']=price_revision
                 config['export_schema']=EXPORT_SCHEMA
                 config['coverage']=list(coverage.values())
+                config['price_dates']=price_dates.summary()
                 filled=sum(r[k] for r in coverage.values() for k in ('online','saved','document','manual'))
                 missing=sum(r['missing'] for r in coverage.values())
                 message=f'Excel готов. Заполнено {filled} из {filled+missing} тарифных ячеек (без МИН).'

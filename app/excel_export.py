@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 from copy import copy
-from datetime import datetime
+from datetime import datetime,timezone
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -89,6 +89,10 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
     if grid_stream:
         with grid_stream.outline() as outline:wb=load_workbook(outline)
     else:wb=load_workbook(e.DATA_DIR/'export_template.xlsx')
+    # The reference's file creation date is not a tariff date.
+    wb.properties.created=datetime.now(timezone.utc).replace(tzinfo=None)
+    wb.properties.modified=wb.properties.created
+    wb.properties.title='Сравнение тарифов — данные приложения'
     if 'Грузопоток' in wb:del wb['Грузопоток']
     if 'Байкал Сервис' not in wb:
         ws=wb.copy_worksheet(wb['ДЛ']);ws.title='Байкал Сервис'
@@ -118,6 +122,8 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
         data=snapshot.items()
     values={};calculated_notes={}
     counts={'online':0,'saved':0,'document':0,'manual':0,'missing':0}
+    from .price_dates import PriceDates
+    price_dates=PriceDates()
     audit=wb.create_sheet('Источники')
     audit.append(['Компания','Откуда','Куда','Диапазон','Стоимость отправки, ₽','Статус',
                   'Получено','Официальный URL','Расчёт','Файл пользователя','Дата документа',
@@ -131,7 +137,9 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             for item in row['items']:
                 c=item['company']
                 value=_value(item,p,live_only,include_imports) if c in selected else None
-                if value is not None:values[(route,c,p['id'])]=value
+                if value is not None:
+                    values[(route,c,p['id'])]=value
+                    if not p.get('is_minimum_profile'):price_dates.add(item.get('captured_at'))
                 if value is not None and item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':
                     calculated_notes[(route,c,p['id'])]='Расчётная цена за кг. '+str(item.get('calculation_basis') or '')+'\nПолучено: '+str(item.get('captured_at') or '')+'\nИсточник: '+str(item.get('source_url') or '')
                 if c not in selected:continue
@@ -141,7 +149,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                 else:counts['missing']+=1
                 allowed=_allowed(item,live_only,include_imports)
                 status=('Введено вручную' if item.get('manual') else 'Проверено при сборе' if collection_info and verified_now else 'Файл пользователя' if item.get('uploaded') else 'LIVE' if not collection_info and item.get('online')
-                        else 'LAST GOOD' if item.get('price') is not None else 'Нет данных')
+                        else 'Сохранённая цена' if item.get('price') is not None else 'Нет данных')
                 if collection_info and item.get('availability')=='on_request':status='По запросу'
                 if item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':status+=' · расчётная цена за кг'
                 if item.get('bulk_status')=='pending':status='Не проверено'
@@ -209,9 +217,10 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
         _text(graph,54,2,None)
         _text(graph,56,2,None)
         report=wb.create_sheet('Сбор')
+        dates=price_dates.summary()
         for label,value in [
-            ('Отчёт','Все компании и маршруты'),('Начало проверки',collection_info['created_at']),
-            ('Последний ответ',collection_info['updated_at']),('Создан Excel',datetime.now().astimezone().isoformat(timespec='seconds')),
+            ('Отчёт','Все компании и маршруты'),('Задание создано' if collection_info.get('mode')=='saved' else 'Начало проверки',collection_info['created_at']),
+            ('Задание обновлено' if collection_info.get('mode')=='saved' else 'Последний ответ',collection_info['updated_at']),('Создан Excel',datetime.now().astimezone().isoformat(timespec='seconds')),
             ('Маршрутов в плане',collection_info['total_routes']),('Маршрутов проверено',collection_info['completed_routes']),
             ('Маршрутов в этом файле',len(routes)),('Проверок компаний в плане',collection_info['total_checks']),
             ('Проверок выполнено',collection_info['completed_checks']),('Часть',f"{collection_info.get('part',1)} из {collection_info.get('parts',1)}"),
@@ -222,6 +231,10 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             ('Ячеек без точного значения',counts['missing']),
             ('Завершение','Сохранённые данные выгружены. Сетевые запросы не выполнялись.' if collection_info.get('mode')=='saved' else 'Все запланированные проверки выполнены' if collection_info['status']=='done' else 'Обновление остановлено: выгружен весь выбранный список маршрутов с доступными сохранёнными ценами'),
             ('Обновление','Запустите новый общий сбор в приложении, затем скачайте Excel'),
+            ('Самые ранние данные получены',dates['oldest']),('Самые поздние данные получены',dates['newest']),
+            ('Цен, полученных больше 30 дней назад (без МИН)',dates['older_30_days']),
+            ('Цен без даты получения (без МИН)',dates['unknown']),
+            ('Актуальность','Дата создания Excel не обновляет цены. Даты получения и документов указаны в «Источники». Сохранённые цены требуют проверки перед коммерческим предложением.'),
             ('Время цен','Цены проверялись последовательно. Дата каждого источника указана в «Источники». Это не одновременный снимок всех сайтов.'),
             ('Источники','Выбранный пользователем документ имеет приоритет для его строк. В автоматическом режиме: онлайн-цена, затем документ, затем последнее сохранённое значение. Даты и источники сохранены.' if collection_info.get('include_imports') else 'Онлайн-ответы; при неудачном обновлении — последнее сохранённое онлайн-значение с исходной датой. Файлы пользователя исключены.'),
             ('Весовые источники','До 50 кг — сумма отправки; от 100 кг — руб/кг. Для Байкал Сервиса допустима расчётная цена: сумма перевозки / вес. Такие ячейки отмечены примечанием «Расчётная», исходная сумма и параметры — на листе «Источники». Остальные значения — ставки прайса.'),
