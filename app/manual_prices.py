@@ -62,6 +62,23 @@ def clear_covered(company,origin,destination,profiles):
         return count
 
 
+def clear_covered_many(company,routes):
+    from . import cloud_db,data_store
+    if not cloud_db.enabled():
+        return sum(clear_covered(company,r['origin'],r['destination'],r['values']) for r in routes)
+    covered={path(r['origin'],r['destination']):r['values'] for r in routes}
+    if not covered:return 0
+    existing=data_store.read_json_many({p:{} for p in covered})
+    changed={};count=0
+    for p,item in existing.items():
+        for pid in covered[p]:
+            if item.get('profiles',{}).get(pid,{}).pop(company,None) is not None:
+                changed[p]=item;count+=1
+    if changed:
+        data_store.write_json_many(changed);e.bump_price_revision()
+    return count
+
+
 def quote(row,company,profile):
     p=e.PROFILE_BY_ID[profile];price=row['price'];rate=row.get('rate_per_kg')
     return {**deepcopy(row),'company':company,'company_label':e.COMPANY_LABELS[company],'profile_id':profile,

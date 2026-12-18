@@ -11,7 +11,7 @@ import zipfile
 
 EXCLUDED_DIRECTORIES = {'.git', '__pycache__', '.pytest_cache', '.venv', 'venv', 'node_modules'}
 REQUIRED = ('app/__init__.py', 'app/v42_main.py', 'app/v42_engine.py',
-            'app/runtime_paths.py', 'app/cloud_db.py', 'app/data_store.py',
+            'app/runtime_paths.py', 'app/bulk_writer.py', 'static/bulk.css', 'app/cloud_db.py', 'app/data_store.py',
             'static/index.html', 'requirements.txt', 'VERSION.txt', 'data/export_template.xlsx')
 
 

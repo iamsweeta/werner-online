@@ -11,7 +11,7 @@ function setWorkspace(name,{focus=false,refresh=true}={}){
   if(name==='route'||name==='city'){wsEl(name==='city'?'cityPanel':'routeWorkspace').appendChild(wsEl('comparisonWorkspace'));configureComparisonContext(name);}
   document.querySelectorAll('[data-workspace]').forEach(btn=>{const on=btn.dataset.workspace===name;btn.classList.toggle('active',on);btn.setAttribute('aria-selected',String(on));btn.tabIndex=on?0:-1;});
   const labels={city:['Доставка по городу','Тарифы перевозчиков в пределах одного города'],bulk:['Большая таблица','Обновление тарифов в формате заказчика'],route:['Один маршрут','Сравнение компаний и отдельный Excel'],documents:['Прайс-листы','Документы для заполнения недостающих цен']};
-  wsEl('workspaceTitle').textContent=labels[name][0];wsEl('workspaceSubtitle').textContent=labels[name][1];
+  wsEl('workspaceSubtitle').hidden=name==='bulk';wsEl('workspaceTitle').textContent=labels[name][0];wsEl('workspaceSubtitle').textContent=labels[name][1];
   if(focus)wsEl('workspaceTitle').focus({preventScroll:true});
   if(name==='city'&&typeof initCity==='function')initCity();
   if(name!=='city'&&typeof stopCityMonitor==='function')stopCityMonitor();
@@ -111,6 +111,7 @@ function renderDocumentCityPreview(cities){
 function renderDocumentPreview(job){
   documentState.job=job;wsEl('documentPreview').hidden=false;
   wsEl('documentPreviewTitle').textContent=job.filename;
+  wsEl('documentCommitButton').textContent=job.expand_id?'Добавить направления':'Сохранить прайс-лист';
   wsEl('documentPreviewSummary').textContent=`${job.company} · маршрутов: ${job.routes.length} · цен: ${job.values_count}. Цены ещё не сохранены.`;
   wsEl('documentWarnings').innerHTML=(job.warnings||[]).map(w=>`<li>${escapeHtml(w)}</li>`).join('');
   wsEl('documentRoutePreview').innerHTML=job.routes.map((r,i)=>`<option value="${i}">${escapeHtml(r.origin)} → ${escapeHtml(r.destination)} · ${Object.keys(r.values).length} цен</option>`).join('');
@@ -119,16 +120,16 @@ function renderDocumentPreview(job){
   renderDocumentCityPreview(job.city_results||{});
   renderConflicts();renderDocumentRoute();
 }
-async function parsePriceDocument(){
+async function parsePriceDocument(event,fromLibrary=null){
   if(documentState.busy)return;
   const files=documentState.files.length?documentState.files:Array.from(wsEl('documentFile').files||[]);
-  if(!files.length){wsEl('documentMessage').textContent='Выберите прайс-лист.';return;}
-  if(files.length>30||files.reduce((n,f)=>n+f.size,0)>20*1024*1024){wsEl('documentMessage').textContent='Выберите до 30 файлов общим размером не более 20 МБ.';return;}
+  if(!fromLibrary&&!files.length){wsEl('documentMessage').textContent='Выберите прайс-лист.';return;}
+  if(!fromLibrary&&(files.length>30||files.reduce((n,f)=>n+f.size,0)>20*1024*1024)){wsEl('documentMessage').textContent='Выберите до 30 файлов общим размером не более 20 МБ.';return;}
   resetDocumentPreview();const seq=++documentState.seq;documentBusy(true);wsEl('documentProgress').hidden=false;
   try{
     const form=new FormData();files.forEach(file=>form.append(files.length===1?'file':'files',file));form.append('company',wsEl('documentCompany').value);
     form.append('origin',wsEl('documentOrigin').value);form.append('document_date',wsEl('documentDate').value);
-    let job=await getJSON('/api/price-documents/preview',{method:'POST',body:form});
+    let job=fromLibrary?await getJSON('/api/price-documents/'+encodeURIComponent(fromLibrary)+'/expand',{method:'POST'}):await getJSON('/api/price-documents/preview',{method:'POST',body:form});
     localStorage.setItem('tariff_document_job',job.token);
     while(job.status==='parsing'){
       if(seq!==documentState.seq)return;
@@ -147,7 +148,7 @@ async function commitPriceDocument(){
   try{
     const result=await getJSON('/api/price-documents/commit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:documentState.job.token,resolutions:documentState.resolutions})});
     documentState.job.status='committed';localStorage.removeItem('tariff_document_job');wsEl('documentPreview').hidden=true;
-    wsEl('documentMessage').textContent=`Сохранено: ${result.route_count} маршрутов, ${result.values_count} цен. Прайс доступен в «Одном маршруте» и большой таблице.${result.city_count?` Также применены городские тарифы: ${result.city_count} городов.`:""} Внизу можно открыть любое его направление.`;
+    wsEl('documentMessage').textContent=result.added_routes!=null?`Добавлено направлений: ${result.added_routes}. Цены доступны в обеих таблицах.`:`Сохранено: ${result.route_count} маршрутов, ${result.values_count} цен. Прайс доступен в «Одном маршруте» и большой таблице.${result.city_count?` Также применены городские тарифы: ${result.city_count} городов.`:""} Внизу можно открыть любое его направление.`;
     showDocumentPrices(result.company);
     await refreshDocuments();await refreshBulkAfterDocuments();await compare();
   }catch(e){wsEl('documentMessage').textContent=e.message;}
@@ -158,8 +159,9 @@ function renderCoverage(job){
   wsEl('bulkFillSummary').hidden=!rows.length;
   if(rows.length){
     const filled=rows.reduce((n,r)=>n+Number(r.online||0)+Number(r.saved||0)+Number(r.document||0)+Number(r.manual||0),0),missing=rows.reduce((n,r)=>n+Number(r.missing||0),0),total=filled+missing;
-    wsEl('bulkFillTitle').textContent=`Заполнено ${total?(100*filled/total).toFixed(1):0}% · ${filled.toLocaleString('ru-RU')} из ${total.toLocaleString('ru-RU')} тарифных ячеек`;
-    wsEl('bulkFillText').textContent=missing?'Пустые ячейки останутся пустыми в Excel. Обновите онлайн или добавьте прайс-листы нужных компаний.':'Все ячейки выбранной весовой сетки заполнены. Источники и даты указаны в Excel.';
+    const pct=total?(100*filled/total).toLocaleString('ru-RU',{maximumFractionDigits:1}):'0';
+    wsEl('bulkFillTitle').textContent=job.routes_with_prices!=null?`С ценами: ${job.routes_with_prices} из ${job.total_routes} маршрутов`:'Заполнение';
+    wsEl('bulkFillText').textContent=`Заполнено ${pct}% тарифов`;
     wsEl('bulkFillSummary').classList.toggle('incomplete',missing>0);
   }
   wsEl('bulkCoverageRows').innerHTML=rows.map(r=>`<tr><td><strong>${escapeHtml(r.company)}</strong></td><td>${Number(r.online).toLocaleString('ru-RU')}</td><td>${Number(r.saved||0).toLocaleString('ru-RU')}</td><td>${Number(r.document).toLocaleString('ru-RU')}</td><td>${Number(r.manual||0).toLocaleString('ru-RU')}</td><td class="${r.missing?'coverage-missing':''}">${Number(r.missing).toLocaleString('ru-RU')}</td><td>${r.missing?`<button class="text-button" data-add-price-company="${escapeHtml(r.company)}" type="button">Добавить прайс</button>`:'Заполнено'}</td></tr>`).join('');
@@ -186,7 +188,16 @@ async function refreshDocuments(){
     if(seq!==documentState.listSeq)return;
     wsEl('documentCountBadge').textContent=files.length?`(${files.length})`:'';
     if(!files.length){wsEl('documentsList').innerHTML='<p class="empty">Пока нет прайс-листов. Добавьте первый документ выше.</p>';return;}
-    wsEl('documentsList').innerHTML=files.map(f=>`<article class="document-item"><span class="document-icon">${escapeHtml((f.extension||'').slice(1).toUpperCase())}</span><div><h3>${escapeHtml(f.original_filename)}</h3><p>${escapeHtml(f.company)} · ${f.service==='city'?'городской прайс':Number(f.route_count)+' маршрутов'} · ${Number(f.values_count)} цен${f.city_count?' · городов: '+Number(f.city_count):''}${f.ocr?' · OCR':''}</p><small>Дата тарифов: ${escapeHtml(f.document_date||'не определена')} · загружен ${escapeHtml(new Date(f.uploaded_at).toLocaleString('ru-RU'))}</small></div><div class="file-actions"><a href="/api/import-file/${encodeURIComponent(f.source_file)}" target="_blank" rel="noopener">Оригинал</a>${f.service==='city'?'<button class="text-button" type="button" data-open-workspace="city">Открыть городские тарифы</button>':`<button class="text-button" type="button" data-document-routes="${escapeHtml(f.id)}">Выбрать маршрут из файла</button>`}<button class="text-button" type="button" data-disable-document="${escapeHtml(f.id)}">Отключить</button></div><div class="document-route-picker" hidden></div></article>`).join('');
+    wsEl('documentsList').innerHTML=files.map(f=>`<article class="document-item"><span class="document-icon">${escapeHtml((f.extension||'').slice(1).toUpperCase())}</span><div><h3>${escapeHtml(f.original_filename)}</h3><p>${escapeHtml(f.company)} · ${f.service==='city'?'городской прайс':Number(f.route_count)+' маршрутов'} · ${Number(f.values_count)} цен${f.city_count?' · городов: '+Number(f.city_count):''}${f.ocr?' · OCR':''}</p><small>Дата тарифов: ${escapeHtml(f.document_date||'не определена')} · загружен ${escapeHtml(new Date(f.uploaded_at).toLocaleString('ru-RU'))}</small></div><div class="file-actions"><a href="/api/import-file/${encodeURIComponent(f.source_file)}" target="_blank" rel="noopener">Оригинал</a>${f.service==='city'?'<button class="text-button" type="button" data-open-workspace="city">Открыть городские тарифы</button>':`<button class="text-button" type="button" data-document-routes="${escapeHtml(f.id)}">Выбрать маршрут из файла</button><button type="button" class="text-button" data-expand-document="${escapeHtml(f.id)}">Найти все направления</button>`}<button class="text-button" type="button" data-disable-document="${escapeHtml(f.id)}">Отключить</button></div><div class="document-route-picker" hidden></div></article>`).join('');
+    wsEl('documentsList').querySelectorAll('[data-expand-document]').forEach(button=>button.addEventListener('click',async()=>{
+      if(documentState.busy)return;
+      const file=files.find(f=>f.id===button.dataset.expandDocument);if(!file)return;
+      selectDocuments([]);wsEl('documentFile').value='';wsEl('documentOrigin').value='';wsEl('documentDate').value='';
+      wsEl('documentCompany').value=file.company;documentGuide();
+      wsEl('documentFileName').textContent=file.original_filename;
+      await parsePriceDocument(null,file.id);
+      (wsEl('documentPreview').hidden?wsEl('documentMessage'):wsEl('documentPreview')).scrollIntoView?.({block:'start'});
+    }));
     wsEl('documentsList').querySelectorAll('[data-document-routes]').forEach(btn=>btn.addEventListener('click',()=>openDocumentRoutes(btn)));
     wsEl('documentsList').querySelectorAll('[data-disable-document]').forEach(btn=>btn.addEventListener('click',async()=>{
       btn.disabled=true;
@@ -301,7 +312,7 @@ async function loadBulkHistory(){
   try{
     const result=await getJSON('/api/bulk/history');
     const names={reference:'Основные · 254',extended_reference:'Эталон · 318',all:'Все пары городов',origins:'Выбранные города'};
-    const states={paused:'На паузе',done:'Завершено',error:'Прервано',running:'Идёт загрузка',queued:'В очереди',pausing:'Остановка'};
+    const states={partial:'Часть сайтов недоступна',paused:'На паузе',done:'Завершено',error:'Прервано',running:'Идёт загрузка',queued:'В очереди',pausing:'Остановка'};
     wsEl('bulkHistory').innerHTML=(result.jobs||[]).map(j=>`<div class="history-row"><span>${escapeHtml(names[j.scope]||j.scope)} · ${escapeHtml(states[j.status]||j.status)}<small>${escapeHtml(new Date(j.created_at).toLocaleString('ru-RU'))}</small></span><button type="button" class="text-button" data-history-job="${escapeHtml(j.job_id)}">Открыть</button></div>`).join('')||'<p>Пока нет загрузок.</p>';
     wsEl('bulkHistory').querySelectorAll('[data-history-job]').forEach(button=>button.addEventListener('click',async()=>{
       if(state.bulkActive||bulkState.requesting||bulkState.job?.export_status==='running'){toast('Дождитесь создания Excel или остановите текущую загрузку.');return;}

@@ -7,7 +7,7 @@ const cleanText = (v) => String(v ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g
 const truncate = (v, n=150) => { const t=cleanText(v); return t.length>n ? `${t.slice(0,n-1)}…` : t; };
 
 const state = {
-  workspace:typeof initWorkspace==='function'?'bulk':'route',
+  workspace:'route',
   options:null, comparison:null, matrix:null, busy:false, bulkActive:false,
   compareSeq:0, compareController:null, optionsSeq:0, optionsController:null,
   refreshingRoutes:new Set(), refreshedRoutes:new Set(),
@@ -326,6 +326,7 @@ function renderIntegrations(statuses){
 
 async function compare(){
   if(state.workspace==='city')return loadCityComparison();
+  if(state.workspace!=='route')return;
   if(!state.calculationCompanies.size){toast('Выберите хотя бы одну компанию');return;}
   const origin=$('originSelect').value;
   const destination=$('destinationSelect').value;
@@ -354,7 +355,8 @@ async function compare(){
     }
     if(seq!==state.compareSeq) return;
     if(state.workspace!=='route'||$('originSelect').value!==origin || $('destinationSelect').value!==destination || $('profileSelect').value!==profile) return;
-    renderComparison(cmp); renderMatrix(matrix); renderTariffGraph(matrix);
+    if(cmp.origin!==origin||cmp.destination!==destination||(matrix.origin&&matrix.origin!==origin)||(matrix.destination&&matrix.destination!==destination))throw Error('Получены цены другого маршрута. Повторите выбор.');
+    renderComparison(cmp); renderMatrix(matrix); renderTariffGraph(matrix);$('exportButton').disabled=false;
     clearConnectionError();
     const documentKey=JSON.stringify([origin,destination]);
     if(typeof refreshRouteDocuments==='function' && (state.documentRouteKey!==documentKey || $('routeLibraryDetails')?.open)){
@@ -463,13 +465,15 @@ function bulkControls(){
   const active=['queued','running','pausing'].includes(job.status);
   const exporting=job.export_status==='running';
   state.bulkActive=active;
+  $('bulkStartButton').hidden=active;
   $('bulkStartButton').disabled=active||exporting||bulkState.requesting||!bulkState.planReady;
   $('bulkStartButton').textContent=bulkCanResume(job)?'Продолжить обновление':'Обновить цены';
   ['bulkScope','bulkOrigins','bulkDestinations'].forEach(id=>$(id).disabled=active||exporting||bulkState.requesting);
   $('bulkPauseButton').hidden=!active;$('bulkPauseButton').disabled=job.status==='pausing'||bulkState.requesting;
-  const download=$('bulkDownload'),disabled=active||exporting||bulkState.requesting||!bulkState.planReady;
+  const canTakePartial=active&&job.mode!=='saved'&&job.status==='running'&&Number(job.completed_checks)>0&&bulkMatchesSelection(job);
+  const download=$('bulkDownload'),disabled=(active&&!canTakePartial)||exporting||bulkState.requesting||!bulkState.planReady;
   download.hidden=false;download.setAttribute('aria-disabled',String(disabled));download.tabIndex=disabled?-1:0;
-  download.classList.toggle('disabled',disabled);download.textContent=exporting?'Создаётся Excel…':'Скачать Excel';
+  download.classList.toggle('disabled',disabled);download.textContent=exporting?'Создаётся Excel…':canTakePartial?'Остановить и скачать':'Скачать Excel';
   $('collectButton').disabled=active||state.refreshLocked;
   if(active)$('collectButton').textContent='Идёт общий сбор';else if(!state.refreshLocked)$('collectButton').textContent='Обновить онлайн';
 }
@@ -481,7 +485,9 @@ async function updateBulkPlan(){
     const plan=await getJSON('/api/bulk/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(bulkBody())});
     if(seq!==bulkState.planSeq)return;
     const n=x=>Number(x).toLocaleString('ru-RU');
-    $('bulkPlan').textContent=`${n(plan.routes)} маршрутов · ${plan.companies} компаний · ${plan.export_parts===1?'Excel по форме заказчика':`ZIP: ${plan.export_parts} файлов Excel`}`;
+    const count=Number(plan.routes),last=count%10;
+    const routeWord=count%100>=11&&count%100<=14?'маршрутов':last===1?'маршрут':last>=2&&last<=4?'маршрута':'маршрутов';
+    $('bulkPlan').textContent=`${n(plan.routes)} ${routeWord} · ${plan.companies} компаний${plan.export_parts>1?` · ZIP: ${plan.export_parts} файлов`:''}`;
     bulkState.planReady=true;
   }catch(e){if(seq===bulkState.planSeq)$('bulkPlan').textContent=e.message;}
   finally{if(seq===bulkState.planSeq){bulkControls();if(bulkState.job)renderBulk(bulkState.job);}}
@@ -495,22 +501,35 @@ function renderBulk(job){
   if(job.status==='idle'||!matches&&!['queued','running','pausing'].includes(job.status)){
     $('bulkDownload').removeAttribute('href');
     $('bulkProgress').hidden=true;$('bulkResults').hidden=true;$('bulkRecent').textContent='';
-    $('bulkStatus').textContent='«Обновить цены» проверяет сайты. «Скачать Excel» выгружает сохранённые цены, файлы и ручные правки.';return;
+    $('bulkStatus').textContent='Excel — из сохранённых цен.';return;
   }
-  const labels={queued:'В очереди',running:'Идёт сбор',pausing:'Сохраняю проверки перед остановкой',paused:'Пауза',done:'Проверки завершены',error:'Сбор прерван'};
-  const current=job.parallel&&job.status==='running'?' Компании обновляются параллельно.':job.current?` Сейчас: ${job.current.origin} → ${job.current.destination}.`:'';
-  const outcomes=job.outcomes||{};
-  const exportText=job.export_outdated?' Данные изменились. Пересоберите Excel.':job.export_status==='running'?' Создаётся Excel…':job.export_status==='ready'?' Excel готов.':job.export_status==='error'?' Не удалось создать Excel. Можно повторить выгрузку.':'';
-  $('bulkStatus').textContent=job.mode==='saved'?`${exportingStatus(job)} ${job.export_status==='error'?(job.message||''):'Сайты при скачивании не проверяются.'}`:
-    `${labels[job.status]||job.status}. ${job.completed_checks}/${job.total_checks} проверок.${job.pending_checks>0?' Можно продолжить обновление.':''}${exportText}${job.export_status==='error'?' '+(job.message||''):''}`;
-  $('bulkProgress').hidden=false;$('bulkProgress').value=job.percent||0;
+  const running=['queued','running','pausing'].includes(job.status);
+  const checks=Number(job.completed_checks||0).toLocaleString('ru-RU')+' из '+Number(job.total_checks||0).toLocaleString('ru-RU');
+  const summary={queued:'Готовлю обновление…',running:'Проверено '+checks,pausing:'Сохраняю цены…',paused:'Пауза · проверено '+checks,partial:'Часть сайтов недоступна · проверено '+checks,done:'Проверка завершена',error:'Проверка прервана'};
+  let status=job.mode==='saved'?'Excel из сохранённых цен':(summary[job.status]||'');
+  if(job.export_outdated&&job.status==='done')status='При скачивании Excel учтёт последние изменения';
+  if(job.export_status==='running')status='Создаётся Excel…';
+  else if(job.export_status==='error'||job.status==='error')status=job.message||'Не удалось завершить. Повторите попытку.';
+  else if(job.export_status==='ready'&&!job.export_outdated&&job.mode==='saved')status='Excel из сохранённых цен готов';
+  else if(job.export_status==='ready'&&job.status==='done'&&job.outcomes?.failed)status='Проверка завершена · есть пропуски';
+  $('bulkStatus').textContent=status;
+  $('bulkProgress').hidden=!running||job.mode==='saved';$('bulkProgress').value=job.percent||0;
   const download=$('bulkDownload');
   if(job.download_url&&matches)download.href=job.download_url;else download.removeAttribute('href');
-  if(bulkState.downloadJob===job.job_id&&job.download_url){bulkState.downloadJob=null;window.location.href=job.download_url;}
-  if(bulkState.downloadJob===job.job_id&&job.export_status==='error')bulkState.downloadJob=null;
+  if(matches&&bulkState.downloadJob===job.job_id&&job.download_url){bulkState.downloadJob=null;window.location.href=job.download_url;}
+  if(bulkState.downloadJob===job.job_id&&(job.export_status==='error'||job.export_outdated||job.status==='error'))bulkState.downloadJob=null;
   $('bulkResults').hidden=!job.recent?.length;
   const statuses={complete:'Все 28 весов',partial:'Неполная сетка',failed:'Ошибка',unavailable:'Нет публичного тарифа',saved:'Текущие данные и прайсы'};
   $('bulkRecent').innerHTML=(job.recent||[]).map(r=>`<div class="company-progress-row"><strong>${escapeHtml(r.company)} · ${escapeHtml(statuses[r.status]||r.status)}</strong><span>${escapeHtml(r.origin)} → ${escapeHtml(r.destination)}</span><span>Точных весов: ${Number(r.exact_weights)||0}/28 · по запросу: ${Number(r.on_request)||0}</span><small>${escapeHtml(r.checked_at||'')}</small><details><summary>Ответ источника</summary>${escapeHtml(r.message||'')}</details></div>`).join('');
+}
+async function restoreBulkSelection(job){
+  if(!job.job_id||bulkMatchesSelection(job))return;
+  $('bulkScope').value=job.scope||'reference';
+  if(job.scope==='origins'){
+    for(const [field,values] of [['bulkOrigins',job.origins],['bulkDestinations',job.destinations]])
+      [...$(field).options].forEach(option=>option.selected=(values||[]).includes(option.value));
+  }
+  await updateBulkPlan();
 }
 async function monitorBulk(id){
   id=id||null;
@@ -530,15 +549,17 @@ async function monitorBulk(id){
         await new Promise(r=>setTimeout(r,delay));continue;
       }
       if(seq!==bulkState.monitorSeq)return;
-      if(bulkState.selectHistoryJob===job.job_id){
-        const previous=JSON.stringify(bulkBody());bulkState.selectHistoryJob=null;
-        $('bulkScope').value=job.scope||'reference';
-        for(const [field,values] of [['bulkOrigins',job.origins],['bulkDestinations',job.destinations]])
-          [...$(field).options].forEach(option=>option.selected=(values||[]).includes(option.value));
-        if(previous!==JSON.stringify(bulkBody()))await updateBulkPlan();
+      if(bulkState.selectHistoryJob===job.job_id||['queued','running','pausing'].includes(job.status)||job.export_status==='running'){
+        bulkState.selectHistoryJob=null;
+        await restoreBulkSelection(job);
         if(seq!==bulkState.monitorSeq)return;
       }
       renderBulk(job);
+      if(bulkState.afterStop===job.job_id&&!['queued','running','pausing'].includes(job.status)&&job.export_status!=='running'){
+        bulkState.afterStop=null;
+        if(bulkMatchesSelection(job))await downloadBulkExcel();
+        return;
+      }
       if(job.completed_checks!==revision){revision=job.completed_checks;if(state.workspace==='route')await compare();}
       if(!['queued','running','pausing'].includes(job.status)&&job.export_status!=='running')break;
       await new Promise(r=>setTimeout(r,document.hidden?60000:Math.max(5000,Number(job.poll_after_ms)||(job.export_status==='running'?5000:10000))));
@@ -555,12 +576,17 @@ async function bulkAction(action){
     const url=['start','saved'].includes(action)?'/api/bulk':`/api/bulk/${encodeURIComponent(bulkState.job.job_id)}/${action}`;
     const job=await getJSON(url,{method:'POST',headers:{'Content-Type':'application/json'},...(['start','saved'].includes(action)?{body:JSON.stringify({...bulkBody(),...(action==='saved'?{mode:'saved'}:{})})}:{})});
     renderBulk(job);monitorBulk(job.job_id);
-  }catch(e){$('bulkStatus').textContent=e.message;toast(e.message);if(bulkState.job?.job_id&&(['queued','running','pausing'].includes(bulkState.job.status)||bulkState.job.export_status==='running'))monitorBulk(bulkState.job.job_id);}
+  }catch(e){bulkState.afterStop=null;$('bulkStatus').textContent=e.message;toast(e.message);if(bulkState.job?.job_id&&(['queued','running','pausing'].includes(bulkState.job.status)||bulkState.job.export_status==='running'))monitorBulk(bulkState.job.job_id);}
   finally{bulkState.requesting=false;bulkControls();}
 }
 async function downloadBulkExcel(event){
   event?.preventDefault();
   if($('bulkDownload').getAttribute('aria-disabled')==='true'||bulkState.requesting)return;
+  if(bulkState.job?.status==='running'){
+    bulkState.afterStop=bulkState.job.job_id;
+    await bulkAction('pause');
+    return;
+  }
   stopBulkMonitor();++bulkState.viewSeq;bulkState.downloadJob=null;bulkState.requesting=true;bulkControls();
   try{
     const job=await getJSON('/api/bulk/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(bulkBody())});
@@ -575,7 +601,13 @@ async function initBulk(){
   [...$('bulkOrigins').options].forEach(o=>o.selected=o.value===$('originSelect').value);
   await updateBulkPlan();
   const seq=++bulkState.viewSeq;
-  try{const job=await getJSON('/api/bulk');if(seq!==bulkState.viewSeq)return;renderBulk(job);if(job.status!=='idle'&&(['queued','running','pausing'].includes(job.status)||job.export_status==='running'))monitorBulk(job.job_id);}
+  try{
+    const job=await getJSON('/api/bulk');if(seq!==bulkState.viewSeq)return;
+    const busy=['queued','running','pausing'].includes(job.status)||job.export_status==='running';
+    if(busy)await restoreBulkSelection(job);
+    if(seq!==bulkState.viewSeq)return;
+    renderBulk(job);if(busy)monitorBulk(job.job_id);
+  }
   catch(e){if(seq===bulkState.viewSeq){$('bulkStatus').textContent=e.message;if(transientServerError(e))monitorBulk(null);}}
 }
 
@@ -884,7 +916,15 @@ document.querySelector('.sources-card')?.addEventListener('toggle',event=>{
 });
 
 
+function clearRoutePrices(){
+  ++state.compareSeq;state.compareController?.abort();state.comparePromise=null;state.compareRequestKey=null;
+  state.comparison=null;state.matrix=null;state.documentRouteKey=null;
+  ['matrixBody','mobileMatrixBody','comparisonTable','rateChart','graphLegend','integrationGrid','routeDocumentList'].forEach(id=>$(id)?.replaceChildren());
+  $('summaryRoute').textContent='Загружаю направление…';$('updatedAt').textContent='';$('exportButton').disabled=true;
+  $('appliedFileFeedback').hidden=true;
+}
 async function changeRoute(origin,destination){
+  clearRoutePrices();
   try { if(await loadOptions(origin,destination)){localStorage.setItem('tariff-route-v44',JSON.stringify({origin:$('originSelect').value,destination:$('destinationSelect').value}));await compare();} }
   catch(e){showConnectionError(e);toast(e.message);}
 }
@@ -969,6 +1009,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!state.re
 
 $('extendedRoutesToggle')?.addEventListener('change',async()=>{
   const expanded=$('extendedRoutesToggle').checked;
+  clearRoutePrices();
   try{await loadOptions(expanded?$('originSelect').value:'Москва',expanded?$('destinationSelect').value:'Санкт-Петербург');await compare();}
   catch(e){toast(e.message);}
 });

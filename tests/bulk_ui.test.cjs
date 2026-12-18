@@ -36,7 +36,7 @@ async function until(fn){for(let i=0;i<400;i++){if(fn())return;await pause(5)}th
   throw Error('Unexpected '+url);
  };
  w.eval(script);await until(()=>!$('bulkStartButton').disabled);
- assert.match($('bulkPlan').textContent,/254 маршрутов/);assert.equal(plans[0].scope,'reference');
+ assert.match($('bulkPlan').textContent,/254 маршрута/);assert.equal(plans[0].scope,'reference');
  $('clearCompaniesButton').click();assert.match($('calculationSelectionMessage').textContent,/0 из/);
  $('bulkStartButton').click();await until(()=>!$('bulkPauseButton').hidden);
  assert.equal(starts.length,1);assert.deepEqual(starts[0],{scope:'reference'});

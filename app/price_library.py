@@ -383,7 +383,25 @@ def parse_routes(raw,filename,company,origin=None,on_progress=None,conflicts=Non
         return output,errors
 
 
-def start_preview(raw,filename,company,origin=None,document_date=None,_resume_token=None):
+def preview_remaining(ident):
+    """Reopen the original without requiring a second upload or creating a copy."""
+    meta,path=original(ident)
+    if meta.get('service')=='city':raise ValueError('Откройте городской прайс в разделе доставки по городу.')
+    raw=data_store.read_bytes(path)
+    if not meta.get('sha256') or hashlib.sha256(raw).hexdigest()!=meta['sha256']:
+        raise ValueError('Контрольная сумма оригинала не совпадает. Загрузите файл заново.')
+    return start_preview(raw,meta['original_filename'],meta['company'],document_date=meta.get('document_date'),_saved=ident)
+
+
+def _existing_pairs(conn,company):
+    # A confirmed selection (including an explicitly excluded route) is never
+    # overridden by expanding another original.
+    return {(r[0],r[1]) for r in conn.execute(
+        'SELECT DISTINCT p.origin,p.destination FROM prices p JOIN files f ON f.id=p.file WHERE f.company=? '
+        'UNION SELECT origin,destination FROM excluded WHERE company=?',(company,company))}
+
+
+def start_preview(raw,filename,company,origin=None,document_date=None,_resume_token=None,_saved=None):
     if company not in e.COMPANIES:raise ValueError('Выберите компанию')
     origin=e.normalize_city(origin) if origin else None
     if origin and origin not in city_names():raise ValueError('Выберите город из списка')
@@ -402,9 +420,9 @@ def start_preview(raw,filename,company,origin=None,document_date=None,_resume_to
             try:
                 if f.stem not in active and time.time()-f.stat().st_mtime>1800:f.unlink(missing_ok=True)
             except FileNotFoundError:pass
-        data_store.write_bytes(pending/(token+Path(name).suffix.lower()),raw)
+        if not _saved:data_store.write_bytes(pending/(token+Path(name).suffix.lower()),raw)
         JOBS[token]={'token':token,'status':'parsing','company':company,'filename':name,'created_at':e._now(),
-                     'done':0,'total':0,'matched':0,'message':'Читаю документ…','origin':origin,'document_date':document_date,'worker':_INSTANCE}
+                     'done':0,'total':0,'matched':0,'message':'Читаю документ…','origin':origin,'document_date':document_date,'worker':_INSTANCE,'expand_id':_saved}
         _save_job(token,True)
     def run():
         from . import scan_ocr
@@ -418,10 +436,15 @@ def start_preview(raw,filename,company,origin=None,document_date=None,_resume_to
                 _save_job(token)
             conflicts=[]
             parsed,errors=parse_routes(raw,name,company,origin,progress,conflicts)
+            if _saved:
+                with db() as conn:existing=_existing_pairs(conn,company)
+                parsed={pair:item for pair,item in parsed.items() if pair not in existing}
+                conflicts=[c for c in conflicts if (c['origin'],c['destination']) in parsed]
+                if not parsed:raise ValueError('Все распознанные направления уже есть в библиотеке.')
             from .city_index import parse_cities
             native_origins={o for o,_ in parsed}
             selected_city=next(iter(native_origins)) if len(native_origins)==1 else origin
-            with t.parsing_session():city_results=parse_cities(raw,name,company,selected=selected_city)
+            with t.parsing_session():city_results={} if _saved else parse_cities(raw,name,company,selected=selected_city)
             routes=[];dates=set();warnings=[]
             if name!=filename:warnings.append('Имя файла исправлено: '+name+'. Содержимое проверено отдельно.')
             for (o,d),item in parsed.items():
@@ -446,15 +469,16 @@ def start_preview(raw,filename,company,origin=None,document_date=None,_resume_to
             if has_ocr:warnings.insert(0,scan_ocr.WARNING)
             if company=='ДЛ' and not has_ocr:
                 warnings.append('PDF ДЛ прочитан как текст. Межтерминальные ставки опубликованы только до 10 000 кг: строка 20 000 кг останется пустой.')
-            warnings.append('Загрузка заменит ранее сохранённый прайс этой компании для распознанных маршрутов. Части одного прайса загружайте вместе.')
+            warnings.append('Будут добавлены только новые направления. Ручные цены и выбранные файлы сохранятся.' if _saved else 'Загрузка заменит ранее сохранённый прайс этой компании для распознанных маршрутов. Части одного прайса загружайте вместе.')
             if not dates:warnings.append('Дата тарифов не определена. Проверьте актуальность документа.')
             if any((tariff_today()-date.fromisoformat(s)).days>30 for s in dates):warnings.append('В документе есть тарифы старше 30 дней. Проверьте, что они ещё действуют.')
-            warnings.append('После подтверждения документ станет выбранным источником его направлений в «Одном маршруте» и большой таблице. Вернуть онлайн-приоритет можно выбором «Автоматически».')
+            if not _saved:warnings.append('После подтверждения документ станет выбранным источником его направлений в «Одном маршруте» и большой таблице. Вернуть онлайн-приоритет можно выбором «Автоматически».')
             metadata={'token':token,'company':company,'original_filename':name,'extension':Path(name).suffix.lower(),
                       'sha256':hashlib.sha256(raw).hexdigest(),'created_at':e._now(),'document_date':next(iter(dates)) if len(dates)==1 else None,
                       'ocr':has_ocr}
+            if _saved:metadata['expand_id']=_saved
             e._robust_json_write(pending/(token+'.json'),{'meta':metadata,'routes':routes,'conflicts':conflicts,'city_results':city_results})
-            (pending/(token+Path(name).suffix.lower())).touch()
+            if not _saved:(pending/(token+Path(name).suffix.lower())).touch()
             with LOCK:JOBS[token].update(created_at=metadata['created_at'],status='ready',routes=routes,conflicts=conflicts,warnings=warnings,errors=errors[:30],
                 skipped=len(errors),matched=len(routes),values_count=sum(len(r['values']) for r in routes),city_results=city_results,meta=metadata,message='Проверьте распознанные цены перед сохранением')
         except Exception as exc:
@@ -505,7 +529,10 @@ def commit(token,resolutions=None):
             if isinstance(choice,bool) or not isinstance(choice,int) or not 0<=choice<len(conflict['options']):raise ValueError('Некорректный выбор цены')
             route=next(r for r in data['routes'] if (r['origin'],r['destination'])==(conflict['origin'],conflict['destination']))
             route['values'][conflict['profile_id']]=conflict['options'][choice]
-        meta=data['meta'];source=path.with_suffix(meta['extension']);raw=data_store.read_bytes(source)
+        meta=data['meta']
+        if meta.get('expand_id'):
+            return _expand(ident,path,data)
+        source=path.with_suffix(meta['extension']);raw=data_store.read_bytes(source)
         if hashlib.sha256(raw).hexdigest()!=meta['sha256']:raise ValueError('Файл изменился после проверки')
         target=root()/'files'/(ident+meta['extension']);target.parent.mkdir(exist_ok=True)
         data_store.write_bytes(target,raw)
@@ -517,15 +544,18 @@ def commit(token,resolutions=None):
         from .document_imports import _check_values
         with db() as conn:
             conn.execute('INSERT INTO files(id,company,meta,active) VALUES (?,?,?,1)',(ident,meta['company'],json.dumps(saved,ensure_ascii=False)))
+            records=[];choices=[]
             for route in data['routes']:
                 _check_values(route['values']);o,d=route['origin'],route['destination']
                 if not e.is_supported_route(o,d):raise ValueError('Некорректный маршрут')
-                conn.execute('DELETE FROM excluded WHERE company=? AND origin=? AND destination=?',(meta['company'],o,d))
-                conn.execute('INSERT INTO route_documents(company,origin,destination,file) VALUES (?,?,?,?) ON CONFLICT(company,origin,destination) DO UPDATE SET file=excluded.file',(meta['company'],o,d,ident))
+                choices.append((meta['company'],o,d,ident))
                 for pid,value in route['values'].items():
-                    conn.execute('INSERT INTO prices(file,origin,destination,profile,payload) VALUES (?,?,?,?,?)',(ident,o,d,pid,json.dumps({**route['meta'],**value},ensure_ascii=False)))
-        from .manual_prices import clear_covered
-        for route in data['routes']:clear_covered(meta['company'],route['origin'],route['destination'],route['values'])
+                    records.append((ident,o,d,pid,json.dumps({**route['meta'],**value},ensure_ascii=False)))
+            conn.executemany('DELETE FROM excluded WHERE company=? AND origin=? AND destination=?',[r[:3] for r in choices])
+            conn.executemany('INSERT INTO route_documents(company,origin,destination,file) VALUES (?,?,?,?) ON CONFLICT(company,origin,destination) DO UPDATE SET file=excluded.file',choices)
+            conn.executemany('INSERT INTO prices(file,origin,destination,profile,payload) VALUES (?,?,?,?,?)',records)
+        from .manual_prices import clear_covered_many
+        clear_covered_many(meta['company'],data['routes'])
         from .city_index import save_document
         save_document(meta['company'],data.get('city_results',{}),ident,saved)
         data_store.delete(path);data_store.delete(source)
@@ -536,6 +566,36 @@ def commit(token,resolutions=None):
                 JOBS[ident]['status']='committed'
                 _save_job(ident,True)
         return {'ok':True,'id':ident,**saved}
+
+
+def _expand(token,path,data):
+    from .document_imports import bump_revision,_check_values
+    ident=data['meta']['expand_id']
+    saved,source=original(ident)
+    if saved['company']!=data['meta']['company'] or saved.get('sha256')!=data['meta']['sha256'] or hashlib.sha256(data_store.read_bytes(source)).hexdigest()!=saved['sha256']:
+        raise ValueError('Файл изменился после предпросмотра.')
+    with db() as conn:
+        existing=_existing_pairs(conn,saved['company']);records=[];added=0
+        for route in data['routes']:
+            o,d=route['origin'],route['destination']
+            if not e.is_supported_route(o,d):raise ValueError('Направление не найдено')
+            if (o,d) in existing:continue
+            _check_values(route['values']);added+=1
+            for pid,value in route['values'].items():
+                # Retain the original receipt time and document date.
+                payload={**route['meta'],**value,'origin':o,'destination':d}
+                records.append((ident,o,d,pid,json.dumps(payload,ensure_ascii=False)))
+        if records:
+            conn.executemany('INSERT INTO prices(file,origin,destination,profile,payload) VALUES (?,?,?,?,?)',records)
+        totals=conn.execute('SELECT origin,destination,COUNT(*) n FROM prices WHERE file=? GROUP BY origin,destination',(ident,)).fetchall()
+        saved.update(route_count=len(totals),values_count=sum(r['n'] for r in totals))
+        conn.execute('UPDATE files SET meta=? WHERE id=?',(json.dumps(saved,ensure_ascii=False),ident))
+    if records:bump_revision()
+    data_store.delete(path)
+    with LOCK:
+        if token in JOBS:
+            JOBS[token]['status']='committed';_save_job(token,True)
+    return {**saved,'ok':True,'id':ident,'added_routes':added,'added_values':len(records)}
 
 
 def template(company,origin=None,kind='interval'):
@@ -610,5 +670,6 @@ def interval_template(company,origin=None):
 def retry_preview(token):
     job=status(token)
     if job['status'] not in {'interrupted','error'}:return job
+    if job.get('expand_id'):return preview_remaining(job['expand_id'])
     name=job['filename'];source=root()/'multi_pending'/(token+Path(name).suffix.lower())
     return start_preview(data_store.read_bytes(source),name,job['company'],job.get('origin'),job.get('document_date'),_resume_token=token)

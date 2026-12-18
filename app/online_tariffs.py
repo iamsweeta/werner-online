@@ -85,7 +85,7 @@ def fetch(company, origin, destination, url, fmt='HTML', referer=None, *, prefer
     from pathlib import Path
     from .v42_collectors import _bounded_source_download
     from . import document_cache
-    key=(company,origin,url,fmt,referer)
+    key=(company,None if company in {'ПЭК','ЭкспедицияПлюс','Фортуна','АТЭК'} else origin,url,fmt,referer)
     cached=document_cache.get(key)
     if cached:
         raw,meta=cached

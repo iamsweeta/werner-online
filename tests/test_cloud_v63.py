@@ -53,6 +53,48 @@ class CloudStorage(unittest.TestCase):
         preview=imp.preview(self.csv,'monthly.csv','Werner',*self.route)
         return preview,imp.commit(preview['token'])
 
+    def test_bulk_deltas_and_expand_without_second_upload(self):
+        from app import bulk_refresh as bulk,price_library as lib,document_imports as imp,manual_prices
+        from app.bulk_writer import BatchWriter
+        from tests.test_library_v53 import document
+        e=self.e
+        first=imp.commit(imp.preview(document(),'prices.csv','Werner','Казань','Уфа')['token'])
+        manual_prices.put('Werner','Уфа','Казань','w100',17,'rub_per_kg')
+        job=lib.preview_remaining(first['document_id'])
+        for _ in range(150):
+            if job['status']!='parsing':break
+            time.sleep(.04);job=lib.status(job['token'])
+        self.assertEqual(job['status'],'ready',job)
+        saved=lib.commit(job['token']);self.assertEqual(saved['added_routes'],1)
+        self.assertEqual(len(lib.list_files()),1)
+        self.assertEqual(e.quote('Werner','Уфа','Казань','w100')['published_rate_per_kg'],17)
+        self.assertEqual(e.quote('Werner','Уфа','Казань','w001')['price'],800)
+        m=bulk.BulkManager();o='Москва'
+        cities=['Казань','Абакан','Уфа']
+        with patch.object(m,'_launch'):ident=m.start('origins',[o],cities)['job_id']
+        batch=[]
+        with e.collect_deltas():
+            for idx,d in enumerate(cities):
+                for c in ('ДЛ','КИТ'):
+                    with e.company_update_session(c,o,d) as change:
+                        aid=e.begin_live_attempt(c,o,d)
+                        e.save_live_update(c,o,d,{'w001':{'kind':'exact','price':211+idx}}, {},aid)
+                        e.finish_live_attempt(c,o,d,aid,rows=1)
+                    batch.append((idx,o,d,{'company':c,'ok':True},change['live']))
+        writer=BatchWriter(m,ident)
+        with patch.object(self.store,'write_json_many',side_effect=RuntimeError('test rollback')):
+            with self.assertRaises(RuntimeError):writer.flush(batch)
+        self.assertEqual(m.status()['completed_checks'],0)
+        writer.flush(batch)
+        self.assertEqual(m.status()['completed_checks'],6)
+        self.assertEqual(m.status()['started_routes'],3)
+        with m.db() as conn:conn.execute("UPDATE jobs SET status='paused' WHERE id=?",(ident,))
+        with patch('app.excel_export.export_bytes',return_value=b'Excel'):
+            m.prepare_download('origins',[o],cities);m.export_worker.join(25)
+            self.assertEqual(m.prepare_download('origins',[o],cities)['download_url'],'/api/bulk/'+ident+'/download')
+        self.assertEqual(e.quote('ДЛ',o,'Уфа','w001')['price'],213)
+        self.assertEqual(e.quote('КИТ',o,'Казань','w001')['price'],211)
+
     def test_city_original_prices_and_atomic_carrier_update_survive_cold_start(self):
         from app import city_imports as ci,city_tariffs as city,price_library as lib
         raw=(';'.join(ci.HEADER)+'\nWerner;Москва;0;50;321;432;0.2;Тест\nWerner;Казань;0;50;654;765;0.2;Тест\n').encode()

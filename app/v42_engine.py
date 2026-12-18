@@ -366,7 +366,16 @@ def _route_quote(company: str, origin: str, destination: str, profile_id: str, p
                       and profile_id not in (company_live.get('unavailable_profiles') or {}))
     # Explicit route document wins in both views; automatic mode keeps
     # current exact online evidence first and uses documents for missing rows.
+    # A shipment total is not a published heavy-weight rate. Use the same
+    # per-cell decision in the route view and in both workbook layouts.
+    heavy=not p.get('is_minimum_profile') and p['weight_kg']>=100
+    if heavy and live_current and not live_item.get('rate_per_kg') and uploaded_item and uploaded_item.get('rate_per_kg'):
+        from .baikal import calculated_weight_rate,PAGE
+        live_current=bool(company=='Байкал Сервис' and live_item.get('source_url')==PAGE
+                          and calculated_weight_rate(live_item,p['weight_kg']) is not None)
     uploaded=bool(uploaded_item) and (uploaded_item.get('document_selected') or not live_current)
+    if uploaded and heavy and not uploaded_item.get('rate_per_kg') and live_item and live_item.get('rate_per_kg') and live_item.get('kind')=='exact':
+        uploaded=False
     unavailable = (company_live.get('unavailable_profiles') or {}).get(profile_id) if not uploaded else None
     use_live=isinstance(live_item,dict) and live_item.get("kind") in {"exact","lower_bound"} and live_item.get("price") is not None
     item=uploaded_item if uploaded else live_item if use_live else base_item
@@ -494,6 +503,14 @@ def coverage(origin: str, destination: str, company: str,*,packs=None) -> dict[s
 from contextvars import ContextVar
 from contextlib import contextmanager
 _UPDATE=ContextVar('carrier_atomic_update',default=None)
+_BATCH=ContextVar('batch_online_results',default=False)
+
+@contextmanager
+def collect_deltas():
+    """Only the bulk writer may defer merging into the shared route store."""
+    token=_BATCH.set(True)
+    try:yield
+    finally:_BATCH.reset(token)
 
 def _update_lock():
     # Staged values belong to this context alone. Acquiring a PostgreSQL
@@ -505,14 +522,16 @@ def _update_lock():
 def company_update_session(company,origin,destination):
     from . import cloud_db
     o,d=route_pair(origin,destination)
-    base=_live_pack(o,d)
+    deferred=_BATCH.get()
+    base=({'schema':3,'route':{'origin':o,'destination':d},'profiles':{},'companies':{}}
+          if deferred else _live_pack(o,d))
     previous_attempt=base.get('companies',{}).get(company,{}).get('current_attempt_id')
     token=_UPDATE.set({'route':(o,d),'live':base,'dirty':False})
     try:
         yield _UPDATE.get()
     finally:
         staged=_UPDATE.get();_UPDATE.reset(token)
-        if staged['dirty']:
+        if staged['dirty'] and not deferred:
             with STATE_LOCK:
                 current=_live_pack(o,d)
                 if current.get('companies',{}).get(company,{}).get('current_attempt_id')!=previous_attempt:

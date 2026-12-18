@@ -48,7 +48,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));async function until(f){for(let
  $('cityRefresh').click();await until(()=>cityRefreshes===1&&!$('cityRefresh').disabled);
  $('bulkOpenButton').click();assert.equal($('cityPanel').hidden,true);
  w.eval("renderBulk({status:'done',mode:'saved',export_status:'ready',job_id:'test',download_url:'/test.xlsx',total_routes:254,completed_routes:254,total_checks:4318,completed_checks:4318,outcomes:{saved:4318},coverage:[{company:'Werner',online:0,saved:10,document:0,manual:0,missing:90}]})");
- assert.equal($('bulkFillSummary').hidden,false);assert.match($('bulkFillTitle').textContent,/10.0%/);assert.match($('bulkFillText').textContent,/Пустые ячейки/);
+ assert.equal($('bulkFillSummary').hidden,false);assert.match($('bulkFillText').textContent,/10% тарифов/);assert.equal($('bulkCoverageRows').querySelector('.coverage-missing').textContent,'90');
  assert.match($('bulkStatus').textContent,/сохранённых/);assert.ok(requests.every(([p,m])=>m==='GET'||['/api/bulk/plan','/api/city-prices/refresh'].includes(p)));
  await until(()=>$('bulkHistory').textContent.includes('Пока нет'));
  await pause(20);assert.deepEqual(errors,[]);w.close();console.log('PASS: fixed units, no fabricated rates, two slider ranges, compact SVG, fixed manual unit, 4-page navigation, saved city prices, online action and explicit bulk coverage');

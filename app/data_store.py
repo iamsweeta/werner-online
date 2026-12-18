@@ -89,6 +89,16 @@ def write_json(path,payload):
                      (key(path),json.dumps(payload,ensure_ascii=False,separators=(',',':'))))
 
 
+def write_json_many(entries):
+    """Atomic bulk checkpoint; avoid a transaction and a network round trip per carrier."""
+    if not entries:return
+    with db.transaction() as conn:
+        with conn.cursor() as cur:
+            cur.executemany('INSERT INTO tariff_state.json_data(key,payload) VALUES (%s,%s) '
+                            'ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,updated_at=now()',
+                            [(key(path),json.dumps(obj,ensure_ascii=False,separators=(',',':'))) for path,obj in entries.items()])
+
+
 def _atomic_bytes(path,raw):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     temp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')

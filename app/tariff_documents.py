@@ -315,24 +315,8 @@ def parse_generic_workbook(raw, company, origin, destination):
 
 
 def parse_pek(raw,origin,destination):
-    from .legacy_backend import _strict_weight_range
-    sheets=[r for title,r in workbook_rows(raw) if title=='Перевозка']
-    if len(sheets)!=1 or len(sheets[0])<22:raise ValueError('ПЭК: не найден лист «Перевозка» с заголовками')
-    rows=sheets[0];group,header=rows[19],rows[20]
-    if norm(header[1])!='город отправитель' or norm(header[2])!='город получатель' or 'руб' not in norm(group[8]):
-        raise ValueError('ПЭК: заголовки валюты и направления не подтверждены')
-    matches=[(i+1,r) for i,r in enumerate(rows) if len(r)>=21 and normalize_city(str(r[1]))==origin and normalize_city(str(r[2]))==destination]
-    if len(matches)!=1:raise ValueError('ПЭК: нет единственной строки выбранного направления')
-    row_no,row=matches[0];tiers=[];fixed=[];active=''
-    minimum=number(row[8]) if row[8] not in ('',None) else None
-    for i in range(3,21):
-        if group[i]:active=norm(group[i])
-        if i==8 or row[i] in ('',None,'-','—'):continue
-        b=_strict_weight_range(str(header[i] or ''))
-        if not b:raise ValueError('ПЭК: не распознан весовой диапазон')
-        (tiers if '1 кг' in active else fixed).append((b[0] or 0,b[1] if b[1] is not None else math.inf,number(row[i])))
-    return values_from_tiers(tiers,fixed=fixed,minimum=minimum),{'parser':'ПЭК · Перевозка XLSX','source_row':row_no,'route_verified':True,
-            'calculation_basis':'ПЭК: фиксированный тариф малого груза с ограничением объёма из файла; далее max(минимум, вес × ₽/кг). Допуслуги не включены.'}
+    from .pek import parse_bytes
+    return parse_bytes(raw,origin,destination)
 
 
 def parse_generic_pdf(raw, company, origin, destination):

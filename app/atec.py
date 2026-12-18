@@ -11,7 +11,8 @@ PAGE='https://atec-logistic.ru/tariffs/'
 def route_document(origin,destination):
     origin=normalize_city(origin);destination=normalize_city(destination)
     raw,meta=fetch('АТЭК',origin,destination,PAGE)
-    soup=BeautifulSoup(raw,'lxml');node=soup.select_one('[data-tariff-routes-json]')
+    from .tariff_documents import html_tree
+    soup=html_tree(raw);node=soup.select_one('[data-tariff-routes-json]')
     if node is None:raise ValueError('АТЭК: не найден справочник действующих направлений')
     routes=json.loads(node.get_text())
     matches=[r for r in routes if normalize_city(r.get('originLabel'))==origin and normalize_city(r.get('destinationLabel'))==destination]

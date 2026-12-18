@@ -1457,6 +1457,10 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
         return value
 
     from contextvars import copy_context
+    from . import v42_engine as engine
+    if engine._BATCH.get() and len(companies)==1:
+        # A carrier already owns a worker. Do not start a second pool for every city.
+        return [] if should_stop() else [network_job(companies[0])]
     tasks=iter([(network_job,c) for c in companies if c not in docs]+([(document_job,None)] if docs else []))
     with ThreadPoolExecutor(max_workers=7) as pool:
         futures={};exhausted=False

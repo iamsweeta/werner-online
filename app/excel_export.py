@@ -16,6 +16,7 @@ from datetime import datetime,timezone
 from pathlib import Path
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 from openpyxl.comments import Comment
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -107,7 +108,6 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
         data=((route,matrix_provider(*route)) for route in routes)
     else:
         with e.STATE_LOCK:
-            from .bulk_refresh import fill_document_gaps
             from .document_imports import pack
             snapshot={}
             for route in routes:
@@ -117,7 +117,6 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                 if include_imports:
                     for row in rows:
                         for item in row['items']:item['collected_online']=bool(item.get('online'))
-                    rows=fill_document_gaps(rows,documents,*route)
                 snapshot[route]=rows
         data=snapshot.items()
     values={};calculated_notes={}
@@ -130,8 +129,10 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                   'SHA256','Страница / строка','Причина отсутствия / ошибка','Опубликованная ставка, ₽/кг','Минимальная плата, ₽','Условия НДС'])
     if audit_stream:audit_stream.bind(audit)
     append_audit=audit_stream.append if audit_stream else audit.append
+    covered={};by_route={}
     for route, rows in data:
         audit_groups={}
+        covered[route]=set();by_route[route]=0
         for row in rows:
             p=row['profile']
             for item in row['items']:
@@ -139,6 +140,8 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                 value=_value(item,p,live_only,include_imports) if c in selected else None
                 if value is not None:
                     values[(route,c,p['id'])]=value
+                    if not p.get('is_minimum_profile'):
+                        covered[route].add(c);by_route[route]+=1
                     if not p.get('is_minimum_profile'):price_dates.add(item.get('captured_at'))
                 if value is not None and item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':
                     calculated_notes[(route,c,p['id'])]='Расчётная цена за кг. '+str(item.get('calculation_basis') or '')+'\nПолучено: '+str(item.get('captured_at') or '')+'\nИсточник: '+str(item.get('source_url') or '')
@@ -202,11 +205,17 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
     glue=wb['склейка']
     for col,value in enumerate(['№','Из','В','Маршрут','Строка'],start=1):_text(glue,1,col,value)
     directions=wb['Направления']
+    for col,name in enumerate(['Источник','Компаний с ценами','Тарифов по весу'],5):
+        _text(directions,1,col,name)
+        directions.column_dimensions[get_column_letter(col)].width=26
+    directions.column_dimensions['C'].width=25;directions.column_dimensions['D'].width=29
+    directions.freeze_panes='C2';directions.auto_filter.ref=f'B1:G{n}'
     for r,(o,d) in enumerate(routes,start=2):
         for col,value in enumerate([r-1,o,d,f'{o} → {d}',r],start=1):
             glue.cell(r,col,value)
         directions.cell(r,2,r-1);_text(directions,r,3,o);_text(directions,r,4,d)
         _text(directions,r,5,('Сохранённые данные' if collection_info.get('mode')=='saved' else 'Общий онлайн-сбор') if collection_info else 'Выбранный' if r==2 else 'Сохранённый')
+        directions.cell(r,6,len(covered[(o,d)]));directions.cell(r,7,by_route[(o,d)])
     graph=wb['Графики'];work=wb['рабочий']
     _text(graph,16,2,graph_route[0]);_text(graph,16,6,graph_route[1])
     _text(graph,14,2,None);_text(graph,15,2,None)
@@ -221,16 +230,21 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
         for label,value in [
             ('Отчёт','Все компании и маршруты'),('Задание создано' if collection_info.get('mode')=='saved' else 'Начало проверки',collection_info['created_at']),
             ('Задание обновлено' if collection_info.get('mode')=='saved' else 'Последний ответ',collection_info['updated_at']),('Создан Excel',datetime.now().astimezone().isoformat(timespec='seconds')),
-            ('Маршрутов в плане',collection_info['total_routes']),('Маршрутов проверено',collection_info['completed_routes']),
-            ('Маршрутов в этом файле',len(routes)),('Проверок компаний в плане',collection_info['total_checks']),
-            ('Проверок выполнено',collection_info['completed_checks']),('Часть',f"{collection_info.get('part',1)} из {collection_info.get('parts',1)}"),
+            ('Маршрутов в плане',collection_info['total_routes']),
+            ('Маршрутов с ценами в этом файле',sum(bool(v) for v in covered.values())),
+            ('Обработано из сохранённых данных' if collection_info.get('mode')=='saved' else 'Маршрутов с начатой проверкой',collection_info.get('started_routes',collection_info['completed_routes'])),
+            ('Маршрутов обработано' if collection_info.get('mode')=='saved' else 'Проверены все компании на маршруте',collection_info['completed_routes']),
+            ('Маршрутов в этом файле',len(routes)),('Позиций в плане' if collection_info.get('mode')=='saved' else 'Проверок компаний в плане',collection_info['total_checks']),
+            ('Позиций обработано' if collection_info.get('mode')=='saved' else 'Проверок выполнено',collection_info['completed_checks']),('Часть',f"{collection_info.get('part',1)} из {collection_info.get('parts',1)}"),
             ('Режим','Текущие данные + прайс-листы' if collection_info.get('mode')=='saved' else 'Обновление онлайн + прайс-листы' if collection_info.get('include_imports') else 'Обновление только онлайн'),
             ('Числовых ячеек из онлайн-ответов',counts['online']),('Числовых ячеек из файлов',counts['document']),
             ('Числовых ячеек из прежних сохранённых цен',counts['saved']),
             ('Числовых ячеек, введённых вручную',counts['manual']),
             ('Ячеек без точного значения',counts['missing']),
-            ('Завершение','Сохранённые данные выгружены. Сетевые запросы не выполнялись.' if collection_info.get('mode')=='saved' else 'Все запланированные проверки выполнены' if collection_info['status']=='done' else 'Обновление остановлено: выгружен весь выбранный список маршрутов с доступными сохранёнными ценами'),
-            ('Обновление','Запустите новый общий сбор в приложении, затем скачайте Excel'),
+            ('Завершение','Сохранённые данные выгружены. Сетевые запросы не выполнялись.' if collection_info.get('mode')=='saved' else 'Все запланированные проверки выполнены' if collection_info['status']=='done' else 'Часть сайтов не ответила. Доступные источники обработаны.' if collection_info['status']=='partial' else 'Неполный сбор. Выгружены все выбранные направления и полученные цены.'),
+            ('Осталось проверок',collection_info.get('pending_checks',0)),
+            ('Недоступные источники',', '.join(collection_info.get('blocked_sources',{})) or '—'),
+            ('Обновление','Если сбор остановлен, нажмите «Продолжить обновление». Для новой проверки — «Обновить цены».'),
             ('Самые ранние данные получены',dates['oldest']),('Самые поздние данные получены',dates['newest']),
             ('Цен, полученных больше 30 дней назад (без МИН)',dates['older_30_days']),
             ('Цен без даты получения (без МИН)',dates['unknown']),
@@ -240,6 +254,8 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             ('Весовые источники','До 50 кг — сумма отправки; от 100 кг — руб/кг. Для Байкал Сервиса допустима расчётная цена: сумма перевозки / вес. Такие ячейки отмечены примечанием «Расчётная», исходная сумма и параметры — на листе «Источники». Остальные значения — ставки прайса.'),
             ('Отсутствующие цены','Пустая ячейка: числовой тариф не получен, не опубликован или исключён фильтром. Причина — в Источниках. Это не нулевая стоимость.')]:
             report.append([label,value])
+        for label,value in collection_info.get('source_notes',[]):
+            report.append([str(label),str(value)])
         report.append(['Результат проверки компаний','Количество'])
         labels={'complete':'Все 28 весов','partial':'Неполная онлайн-сетка / по запросу','failed':'Ошибка онлайн-источника','unavailable':'Нет подключённого публичного тарифа','saved':'Обработано без новых сетевых запросов'}
         for status,count in collection_info['outcomes'].items():report.append([labels.get(status,status),count])
@@ -256,9 +272,24 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
     # Excel forbids direct cross-sheet ranges in list validation. Use workbook
     # names; openpyxl can read invalid direct references without warning.
     graph.data_validations.dataValidation=[]
+    # Use unique choices and a destination list belonging to the selected origin.
+    # The hidden lookup columns do not change the customer's carrier grids.
+    unique={}
+    for o,d in routes:unique.setdefault(o,[]).append(d)
+    row=2
+    for pos,(o,choices) in enumerate(unique.items(),2):
+        _text(glue,pos,7,o);glue.cell(pos,8,row);glue.cell(pos,9,row+len(choices)-1)
+        for dest in choices:_text(glue,row,10,dest);row+=1
+    last=len(unique)+1
+    match=f"MATCH('Графики'!$B$16,'склейка'!$G$2:$G${last},0)"
+    first=f"INDEX('склейка'!$H$2:$H${last},{match})"
+    end=f"INDEX('склейка'!$I$2:$I${last},{match})"
+    ranges={'TariffOrigins':f"'склейка'!$G$2:$G${last}",
+            'TariffDestinations':f"INDEX('склейка'!$J$1:$J${n},{first}):INDEX('склейка'!$J$1:$J${n},{end})"}
     for cell,col,name in [('B16','C','TariffOrigins'),('F16','D','TariffDestinations')]:
-        wb.defined_names.add(DefinedName(name,attr_text=f"'Направления'!${col}$2:${col}${n}"))
+        wb.defined_names.add(DefinedName(name,attr_text=ranges[name]))
         dv=DataValidation(type='list',formula1=name,allow_blank=True)
+        dv.showErrorMessage=True;dv.errorTitle='Нет такого маршрута';dv.error='Выберите город из списка.'
         graph.add_data_validation(dv);dv.add(graph[cell])
     for idx,title in enumerate(GRAPH_SHEETS):
         r=19+idx;wr=4+idx;company=mapping.get(title)
@@ -266,7 +297,6 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
         _text(work,wr,1,title);work.cell(wr,2,f"='Графики'!C{r}")
         cache['рабочий'][f'B{wr}']=company in selected
         for col,p in enumerate(e.COMMON_PROFILES,start=4):
-            from openpyxl.utils import get_column_letter
             letter=get_column_letter(col)
             ref=f"INDEX('{title}'!{letter}$1:{letter}${n},$G$1)"
             work.cell(wr,col,f'=IF($B{wr}=FALSE,"",IF($G$1="","",IF(ISNUMBER({ref}),{ref},"")))')
@@ -281,8 +311,15 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
     for title in ['новыеW','старыеW','Сравнение-старыеW-новыеW','Ценообразование']:
         ws=wb[title]
         _text(ws,7,1,None)
-    for title in ['старыеW','Сравнение-старыеW-новыеW','Ценообразование']:
+    for title in ['старыеW','Сравнение-старыеW-новыеW','Ценообразование','новыеW','склейка','рабочий']:
         wb[title].sheet_state='hidden'
+    for i,title in enumerate(GRAPH_SHEETS):
+        if title not in mapping:
+            if title in wb:wb[title].sheet_state='hidden'
+            graph.row_dimensions[19+i].hidden=True
+        else:
+            graph.row_dimensions[19+i].hidden=False
+            wb[title].sheet_state='visible'
     wb.active=wb.sheetnames.index('Графики')
     wb.views=[BookView(activeTab=wb.sheetnames.index('Графики'))]
     wb.calculation=CalcProperties(calcMode='auto',fullCalcOnLoad=True,forceFullCalc=True)

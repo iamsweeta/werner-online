@@ -21,7 +21,7 @@ from .v42_collectors import collect_selected, LOG_PATH
 from .cities import city_names, main_cities, MAIN_ORIGINS
 from .tariff_model import tariff_value, tariff_unit, is_rate_profile
 
-VERSION="69.0"
+VERSION="70.0"
 PORT=8423
 STATIC_DIR=BASE_DIR/"static"
 SETTINGS_PATH=RUNTIME_DIR/"settings.json"
@@ -76,7 +76,8 @@ BULK=BulkManager(guard=COLLECT_LOCK,route_busy=lambda:any(j.get('status') in {'q
 @app.on_event('startup')
 def recover_interrupted_export():
     def recover():
-        try:BULK.recover_export()
+        try:
+            if not BULK.recover_collection():BULK.recover_export()
         except Exception:
             import logging
             logging.getLogger(__name__).exception('Could not resume interrupted workbook export')
@@ -139,12 +140,12 @@ def compare(origin:str,destination:str,profile:str="w100",companies:str|None=Non
 
 def _comparison(origin,destination,profile,selected,packs):
     p=PROFILE_BY_ID[profile];items=[quote(c,origin,destination,profile,packs=packs) for c in selected]
-    exact=sum(1 for x in items if x.get("comparison_value") is not None and not x.get("price_is_minimum"))
+    exact=sum(1 for x in items if tariff_value(x,p) is not None)
     lower=sum(1 for x in items if x.get("price_is_minimum") and x.get("price") is not None)
-    online_exact=sum(1 for x in items if x.get("online") and x.get("comparison_value") is not None)
+    online_exact=sum(1 for x in items if x.get("online") and tariff_value(x,p) is not None)
     online_lower=sum(1 for x in items if x.get("online") and x.get("price_is_minimum") and x.get("price") is not None)
-    online_total=online_exact+online_lower
-    last_good=sum(1 for x in items if not x.get("online") and not x.get('uploaded') and (x.get("comparison_value") is not None or (x.get("price_is_minimum") and x.get("price") is not None)))
+    online_total=sum(1 for x in items if x.get('online') and x.get('price') is not None)
+    last_good=sum(1 for x in items if not x.get('online') and not x.get('uploaded') and not x.get('manual') and (tariff_value(x,p) is not None or (x.get("price_is_minimum") and x.get("price") is not None)))
     return {"version":VERSION,"calculated_at":_now(),"origin":origin,"destination":destination,"profile_id":profile,
             "range_weight":p["range_weight"],"comparison_unit":tariff_unit(p),"items":items,"exact_count":exact,
             "lower_bound_count":lower,"online_count":online_total,"online_exact_count":online_exact,
@@ -498,6 +499,12 @@ def documents_list():
     return {'files':list_files()}
 
 
+@app.post('/api/price-documents/{document_id}/expand',status_code=202)
+def expand_document(document_id:str):
+    from .price_library import preview_remaining
+    return _bulk_call(preview_remaining,document_id)
+
+
 @app.get('/api/storage')
 def storage_info():
     from .storage import summary
@@ -671,7 +678,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
         content=export_bytes(origin,destination,_companies(companies),live_only=live_only,
                              include_imports=include_imports,all_loaded=all_loaded)
         return Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition":"attachment; filename=tariffs_v690_customer.xlsx"})
+                        headers={"Content-Disposition":"attachment; filename=tariffs_v700_customer.xlsx"})
     origin,destination=_validate_route(origin,destination); selected=_companies(companies)
     packs=route_packs(origin,destination)
     if not include_imports:packs=(packs[0],packs[1],{})
@@ -739,7 +746,7 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
             cell.alignment=Alignment(wrap_text=True,vertical='center')
         audit.row_dimensions[1].height=42;audit.auto_filter.ref=audit.dimensions
     ws.freeze_panes="D6"; out=BytesIO(); wb.save(out)
-    disposition='attachment; filename=tariffs_v690_matrix.xlsx'
+    disposition='attachment; filename=tariffs_v700_matrix.xlsx'
     if layout=='route':
         from urllib.parse import quote as urlquote
         stamp=datetime.now().strftime('%Y-%m-%d_%H-%M-%S')

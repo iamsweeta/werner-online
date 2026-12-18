@@ -144,10 +144,19 @@ class PublicClient:
     def route(self, origin, destination):
         result = []
         for name, side in ((origin, 'departure'), (destination, 'destination')):
-            city = select_city(self._request('GET', '/json/fias-cities', params={'text': normalize_city(name)}), name)
-            data = self._request('POST', '/json/fias-station-data', data={'guid': city['guid']})
-            terminal = select_terminal(data, city, side)
-            result.append((city, terminal))
+            def lookup():
+                city = select_city(self._request('GET', '/json/fias-cities', params={'text': normalize_city(name)}), name)
+                data = self._request('POST', '/json/fias-station-data', data={'guid': city['guid']})
+                return city,select_terminal(data, city, side)
+            # Only reuse successful resolutions. Every price still comes from a distinct calculation.
+            if side=='departure':
+                key=('baikal-terminal',normalize_city(name),side)
+                from .document_cache import get,put
+                known=get(key)
+                if known:pair=known[0]
+                else:pair=lookup();put(key,pair,{})
+            else:pair=lookup()
+            result.append(pair)
         return result
 
     def calculate(self, fields):

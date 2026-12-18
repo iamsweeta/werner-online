@@ -25,7 +25,7 @@ w.fetch=async(url)=>{
  return {ok:true,json:async()=>data};
 };
 w.eval(fs.readFileSync(path.join(root,'static/workspace.js'),'utf8'));
-w.eval(fs.readFileSync(path.join(root,'static/app.js'),'utf8')+'\nwindow.s=state;');
+w.eval(fs.readFileSync(path.join(root,'static/app.js'),'utf8')+'\n'+fs.readFileSync(path.join(root,'static/city.js'),'utf8')+'\nwindow.s=state;');
 (async()=>{
  await until(()=>w.s.matrix&&!w.s.initializing);await wait(25);
  assert.equal(views,1,'opening the page must not calculate three times');
