@@ -142,10 +142,10 @@ class BaikalCalculatedPrices(unittest.TestCase):
             wb=load_workbook(io.BytesIO(export_bytes(*route,['Байкал Сервис'],all_loaded=False)),data_only=True)
             try:
                 cell=wb['Байкал Сервис']['N2']
-                self.assertEqual(cell.value,30.2926);self.assertIn('Расчётная',cell.comment.text)
+                self.assertEqual(cell.value,30.2926);self.assertIn('Калькулятор',cell.comment.text)
                 records=[r for r in wb['Источники'].values if r[0]=='Байкал Сервис' and r[3]=='до 100 кг']
                 self.assertEqual(len(records),1);self.assertEqual(records[0][4],3029.26)
-                self.assertIn('расчётная',records[0][5]);self.assertIsNone(records[0][14])
+                self.assertIn('калькулятор',records[0][5]);self.assertIsNone(records[0][14])
             finally:wb.close()
             from app.v42_main import export_route
             response=export_route(*route,companies='Байкал Сервис')
@@ -154,9 +154,9 @@ class BaikalCalculatedPrices(unittest.TestCase):
                 self.assertEqual(single.sheetnames,['Маршрут','Источники'])
                 target=next(cells for cells in single['Маршрут'] if cells[0].value=='до 100 кг')[3]
                 self.assertEqual(target.value,30.2926)
-                self.assertIn('Расчётная',target.comment.text)
+                self.assertIn('Калькулятор',target.comment.text)
                 record=next(r for r in single['Источники'].values if r[1]=='до 100 кг')
-                self.assertIn('расчётная',record[2]);self.assertIn('3029.26',record[5])
+                self.assertIn('калькулятор',record[2]);self.assertIn('3029.26',record[5])
             finally:single.close()
     def test_no_generic_total_or_wrong_volume_becomes_calculated_tariff(self):
         from app.baikal import calculated_weight_rate

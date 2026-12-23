@@ -48,7 +48,7 @@ class StreamedGrid(unittest.TestCase):
    self.assertEqual(ws['B3'].value,routes[1][0]);self.assertEqual(ws['C3'].value,routes[1][1])
    self.assertIsNone(ws['AH2'].value)
   self.assertIsNone(actual['ПЭК']['D2'].value)
-  self.assertIn('Расчётная',actual['Байкал Сервис']['N2'].comment.text)
+  self.assertIn('Калькулятор',actual['Байкал Сервис']['N2'].comment.text)
   self.assertTrue(actual['Графики']['E19'].value.startswith('='))
   self.assertIn('TariffOrigins',actual.defined_names)
   actual.close();reference.close()

@@ -21,16 +21,16 @@ const root=path.resolve(__dirname,'..'),pause=ms=>new Promise(r=>setTimeout(r,ms
  w.eval(['workspace.js','app.js','city.js'].map(f=>fs.readFileSync(path.join(root,'static',f),'utf8')).join('\n'));
  for(let i=0;i<400&&$('matrixBody').rows.length!==29;i++)await pause(10);
  assert.equal($('matrixBody').rows.length,29);
- assert.match($('matrixBody').textContent,/≈ 30[,.]29 ₽\/кг/);
- assert.match($('matrixBody').textContent,/расчётная/);
+ assert.match($('matrixBody').textContent,/30[,.]29 ₽\/кг/);
+ assert.doesNotMatch($('matrixBody').textContent,/расчётная|≈/i);
  assert.match($('rateChart').textContent,/500/); // small range is still RUB/shipment
  $('graphScopeSelect').value='large';$('graphScopeSelect').dispatchEvent(new w.Event('change'));
  assert.match($('rateChart').textContent,/30[,.]29/);
- assert.match($('graphLegend').querySelector('[data-company="Байкал Сервис"]').textContent,/расчётная/);
- assert.match($('graphDescription').textContent,/расчётная/);
+ assert.doesNotMatch($('graphLegend').querySelector('[data-company="Байкал Сервис"]').textContent,/расчётная|≈/i);
+ assert.doesNotMatch($('graphDescription').textContent,/расчётная|≈/i);
  $('mobileCompanySelect').value='Байкал Сервис';$('mobileCompanySelect').dispatchEvent(new w.Event('change'));
- assert.match($('mobileMatrixBody').querySelector('.rate-help').textContent,/Калькулятор Байкал Сервиса.*÷.*кг/);
- assert.match($('mobileMatrixBody').textContent,/≈ 30[,.]29/);
+ assert.equal($('mobileMatrixBody').querySelector('.rate-help'),null);
+ assert.match($('mobileMatrixBody').textContent,/30[,.]29/);
  assert.ok(Number($('rateChart').querySelector('svg').getAttribute('viewBox').split(' ')[2])<=375);
  assert.deepEqual(errors,[]);w.close();console.log('PASS 66.1: saved Baikal response -> API -> marked calculated kg table/chart/mobile, small shipment units retained');
 })().catch(e=>{console.error(e);process.exit(1)});

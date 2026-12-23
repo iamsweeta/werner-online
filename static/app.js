@@ -169,12 +169,11 @@ function updateGraphUnitLabels(){
   const perKg=state.graphScope==='large';
   if(state.workspace==='city'){
     const leg=$('cityService').value==='pickup'?'Забор':'Доставка';
-    $('graphDescription').textContent=perKg?leg+' · расчётная цена, ₽/кг':leg+' · за отправку, ₽';
+    $('graphDescription').textContent=perKg?leg+' · цена, ₽/кг':leg+' · за отправку, ₽';
     $('graphExplainer').textContent='До 50 кг показана цена услуги целиком. От 100 кг — эта сумма, делённая на вес груза. Перевозку между городами и дополнительные услуги считают отдельно.';return;
   }
-  const derived=perKg&&(state.matrix?.profiles||[]).some(r=>(r.items||[]).some(x=>calculatedWeightRate(x,r.profile)&&visiblePrice(x)));
-  $('graphDescription').textContent=perKg?(derived?'≈ расчётная: сумма из калькулятора ÷ вес груза':'Ставка из прайса, ₽/кг'):'Стоимость отправки, ₽';
-  $('graphExplainer').textContent='Нажмите на компанию в легенде, чтобы скрыть или вернуть линию. '+(perKg?(derived?'≈ Расчётная цена: сумма из калькулятора / вес. Параметры груза — в источниках.':'Показаны опубликованные ставки за кг.'):'Каждая точка — цена всей отправки на указанном весе.');
+  $('graphDescription').textContent=perKg?'Цена за килограмм, ₽/кг':'Стоимость отправки, ₽';
+  $('graphExplainer').textContent='Нажмите на компанию в легенде, чтобы скрыть или вернуть линию.';
 }
 function graphDimensions(host){
   const width=Math.max(200,Math.floor(host.clientWidth||Math.min(1000,window.innerWidth-56)));
@@ -200,10 +199,9 @@ function renderTariffGraph(data){
       const item=(row.items||[]).find(x=>x.company===company.id);
       return item && visiblePrice(item) ? exactViewValue(item,row.profile) : null;
     });
-    const calculated=rows.some(r=>(r.items||[]).some(x=>x.company===company.id&&visiblePrice(x)&&calculatedWeightRate(x,r.profile)));
-    return {company,...company,color:graphColor(idx),values,count:values.filter(numeric).length,calculated};
+    return {company,...company,color:graphColor(idx),values,count:values.filter(numeric).length};
   });
-  legend.innerHTML=series.map(s=>`<button type="button" class="graph-legend-item ${s.count?'':'no-data'} ${state.hiddenGraphCompanies.has(s.id)?'hidden-series':''}" data-company="${escapeHtml(s.id)}" ${s.count?'':'disabled'}><i style="--series-color:${s.color}"></i><span>${escapeHtml(s.label)}</span>${s.count?(s.calculated?'<small>≈ расчётная</small>':''):'<small>нет цен</small>'}</button>`).join('');
+  legend.innerHTML=series.map(s=>`<button type="button" class="graph-legend-item ${s.count?'':'no-data'} ${state.hiddenGraphCompanies.has(s.id)?'hidden-series':''}" data-company="${escapeHtml(s.id)}" ${s.count?'':'disabled'}><i style="--series-color:${s.color}"></i><span>${escapeHtml(s.label)}</span>${s.count?'':'<small>нет цен</small>'}</button>`).join('');
   legend.querySelectorAll('button:not([disabled])').forEach(btn=>btn.addEventListener('click',()=>{ const id=btn.dataset.company; if(state.hiddenGraphCompanies.has(id)) state.hiddenGraphCompanies.delete(id); else state.hiddenGraphCompanies.add(id); renderTariffGraph(data); }));
 
   const visible=series.filter(s=>s.count && !state.hiddenGraphCompanies.has(s.id));
@@ -266,7 +264,7 @@ function renderComparison(data){
     const hiddenByFreshness=!visiblePrice(item);
     const exactValue=hiddenByFreshness?null:exactViewValue(item,selectedProfile);
     let value=item.availability==='on_request'?'по запросу':hiddenByFreshness?(numeric(item.price)?'скрыто — не LIVE':'нет данных'):(numeric(exactValue)?fmt(exactValue,unit):(item.display_text||'нет данных'));
-    let lowerNote=numeric(exactValue)&&calculatedWeightRate(item,selectedProfile)?'<div class="lower-note">Расчётная: сумма из калькулятора ÷ вес</div>':'';
+    let lowerNote='';
     if(!hiddenByFreshness&&!numeric(exactValue)&&item.price_is_minimum&&numeric(item.price)){
       value=activeUnit(selectedProfile)==='₽/кг'?'нет точной ставки':(item.display_text||'нет данных');
       lowerNote=`<div class="lower-note">от ${fmtMoney(item.price)}${activeUnit(selectedProfile)==='₽/кг'?' · цена «от» не переводится в ₽/кг без точной весовой строки':''}</div>`;
@@ -285,7 +283,7 @@ function renderMatrix(data){
   $('matrixBody').innerHTML=(data.profiles||[]).map(row=>{
     const by=Object.fromEntries((row.items||[]).map(x=>[x.company,x]));
     const rowUnit=activeUnit(row.profile);
-    const cells=companies.map(c=>{ const item=by[c.id]||{}; const hiddenByFreshness=!visiblePrice(item); let text=item.availability==='on_request'?'по запросу':hiddenByFreshness?(numeric(item.price)?'—':'нет данных'):(item.display_text||'нет данных'); let cls='empty-cell'; const v=hiddenByFreshness?null:exactViewValue(item,row.profile); if(numeric(v)){ text=(calculatedWeightRate(item,row.profile)?'≈ ':'')+fmt(v,rowUnit); cls='value-matrix'; } else if(!hiddenByFreshness&&item.price_is_minimum&&numeric(item.price)){ text=rowUnit==='₽/кг'?'— (от '+fmtMoney(item.price)+')':`от ${fmtMoney(item.price)}`; cls='lower-cell'; } if(!hiddenByFreshness&&!numeric(v)&&numeric(item.comparison_value)&&rowUnit==='₽/кг')text='нет ставки'; return `<td class="${cls} ${item.manual?'manual-cell':''}" title="${escapeHtml([statusLabel(item),item.captured_at?new Date(item.captured_at).toLocaleString('ru-RU'):'',cleanText(item.message||'')].filter(Boolean).join(' · '))}"><button type="button" class="cell-price" data-edit-price="${escapeHtml(c.id)}" data-price-profile="${escapeHtml(row.profile.id)}" aria-label="Изменить цену: ${escapeHtml(c.label)}, ${escapeHtml(row.profile.range_weight)}">${escapeHtml(text)}<span aria-hidden="true" class="edit-mark">✎</span></button>${item.manual?'<small class="manual-tag">вручную</small>':numeric(v)&&calculatedWeightRate(item,row.profile)?`<details class="rate-help"><summary>расчётная</summary><span>Калькулятор Байкал Сервиса: ${escapeHtml(fmtMoney(item.price))} ÷ ${Number(row.profile.weight_kg)} кг. Это средняя цена за кг для этого груза.</span></details>`:''}</td>`; }).join('');
+    const cells=companies.map(c=>{ const item=by[c.id]||{}; const hiddenByFreshness=!visiblePrice(item); let text=item.availability==='on_request'?'по запросу':hiddenByFreshness?(numeric(item.price)?'—':'нет данных'):(item.display_text||'нет данных'); let cls='empty-cell'; const v=hiddenByFreshness?null:exactViewValue(item,row.profile); if(numeric(v)){ text=fmt(v,rowUnit); cls='value-matrix'; } else if(!hiddenByFreshness&&item.price_is_minimum&&numeric(item.price)){ text=rowUnit==='₽/кг'?'— (от '+fmtMoney(item.price)+')':`от ${fmtMoney(item.price)}`; cls='lower-cell'; } if(!hiddenByFreshness&&!numeric(v)&&numeric(item.comparison_value)&&rowUnit==='₽/кг')text='нет ставки'; return `<td class="${cls} ${item.manual?'manual-cell':''}" title="${escapeHtml([statusLabel(item),item.captured_at?new Date(item.captured_at).toLocaleString('ru-RU'):'',cleanText(item.message||'')].filter(Boolean).join(' · '))}"><button type="button" class="cell-price" data-edit-price="${escapeHtml(c.id)}" data-price-profile="${escapeHtml(row.profile.id)}" aria-label="Изменить цену: ${escapeHtml(c.label)}, ${escapeHtml(row.profile.range_weight)}">${escapeHtml(text)}<span aria-hidden="true" class="edit-mark">✎</span></button>${item.manual?'<small class="manual-tag">вручную</small>':''}</td>`; }).join('');
     return `<tr class="shipment-row"><td class="range-cell"><strong>${escapeHtml(row.profile.range_weight)}</strong></td><td class="type-cell">${escapeHtml(row.profile.is_minimum_profile?'Минимум':rateProfile(row.profile)?(data.city?'Расчёт на 1 кг':'Ставка за кг'):'За отправку')}</td><td class="unit-cell">${escapeHtml(rowUnit)}</td>${cells}</tr>`;
   }).join('');
   renderMobileMatrix(companies);

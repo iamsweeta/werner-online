@@ -116,7 +116,14 @@ def _pek_branch(origin):
     if origin=='Москва':
         return 'https://pecom.ru/upload/tarifi/iz_g_moskva.xls'
     slug=city_slug(origin)
-    page='https://pecom.ru/all-dir/'+slug+'/'
+    last=None
+    for root in ('https://pecom.ru/all-dir/', 'https://pecom.ru/business/rates/trucking/'):
+        try:return _pek_link(root+slug+'/',slug,origin)
+        except (RuntimeError,ValueError,OSError) as exc:last=exc
+    raise last
+
+
+def _pek_link(page,slug,origin):
     soup=BeautifulSoup(carrier_catalogs.catalog_bytes(page),'lxml')
     links=set()
     for a in soup.select('a[href]'):
@@ -133,6 +140,8 @@ def _pek_collect(origin,destination):
     from . import document_cache,pek,legacy
     from .cities import UnpublishedTariff
     errors=[]
+    from zipfile import BadZipFile
+    from xlrd.biffh import XLRDError
     for branch in (False,True):
         try:
             url=(document_cache.once(('pek-branch',origin),lambda:_pek_branch(origin)) if branch
@@ -142,7 +151,7 @@ def _pek_collect(origin,destination):
             values,parsed=pek.parse_route(legacy.DOWNLOAD_DIR/meta['source_file'],origin,destination)
             _check_current_document(parsed)
             return values,meta,parsed
-        except (ValueError,RuntimeError,OSError) as exc:
+        except (ValueError,RuntimeError,OSError,BadZipFile,XLRDError,KeyError) as exc:
             errors.append(exc)
     if any(isinstance(err,UnpublishedTariff) for err in errors):
         raise next(err for err in errors if isinstance(err,UnpublishedTariff))

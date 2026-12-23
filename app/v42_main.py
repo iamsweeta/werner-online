@@ -21,7 +21,7 @@ from .v42_collectors import collect_selected, LOG_PATH
 from .cities import city_names, main_cities, MAIN_ORIGINS
 from .tariff_model import tariff_value, tariff_unit, is_rate_profile
 
-VERSION="71.0"
+VERSION="72.0"
 PORT=8423
 STATIC_DIR=BASE_DIR/"static"
 SETTINGS_PATH=RUNTIME_DIR/"settings.json"
@@ -699,13 +699,13 @@ def export_excel(origin:str,destination:str,profile:str="w100",companies:str|Non
         from openpyxl.comments import Comment
         for column,item in enumerate(row['items'],4):
             if ws.cell(ws.max_row,column).value is not None and item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':
-                ws.cell(ws.max_row,column).comment=Comment('Расчётная цена за кг. '+str(item.get('calculation_basis') or '')+'\nПолучено: '+str(item.get('captured_at') or '')+'\nИсточник: '+str(item.get('source_url') or ''),'Источник тарифа')
+                ws.cell(ws.max_row,column).comment=Comment('Калькулятор: цена за кг. '+str(item.get('calculation_basis') or '')+'\nПолучено: '+str(item.get('captured_at') or '')+'\nИсточник: '+str(item.get('source_url') or ''),'Источник тарифа')
     audit=wb.create_sheet('Источники')
     audit.append(['Компания','Диапазон','Источник данных','Получено / импортировано','Официальный URL','Расчёт','Ошибка онлайн-обновления','Имя файла пользователя','Дата в документе','SHA256','Страница / строка','Условия НДС'])
     for row in rows:
         for item in row['items']:
             status='Введено вручную' if item.get('manual') else 'Файл пользователя' if item.get('uploaded') else 'LIVE' if item.get('online') else 'LAST GOOD' if item.get('price') is not None else 'Нет данных'
-            if item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':status+=' · расчётная цена за кг'
+            if item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':status+=' · калькулятор'
             audit.append([item['company_label'],row['profile']['range_weight'],status,
                           item.get('captured_at'),item.get('source_url'),item.get('calculation_basis'),item.get('refresh_error'),item.get('original_filename'),item.get('document_date'),item.get('sha256'),str(item.get('source_page') or item.get('source_row') or ''),item.get('tax_basis') or 'Не определены; см. оригинал'])
     audit.freeze_panes='A2'

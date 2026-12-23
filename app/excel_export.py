@@ -144,7 +144,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                         covered[route].add(c);by_route[route]+=1
                     if not p.get('is_minimum_profile'):price_dates.add(item.get('captured_at'))
                 if value is not None and item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':
-                    calculated_notes[(route,c,p['id'])]='Расчётная цена за кг. '+str(item.get('calculation_basis') or '')+'\nПолучено: '+str(item.get('captured_at') or '')+'\nИсточник: '+str(item.get('source_url') or '')
+                    calculated_notes[(route,c,p['id'])]='Калькулятор: цена за кг. '+str(item.get('calculation_basis') or '')+'\nПолучено: '+str(item.get('captured_at') or '')+'\nИсточник: '+str(item.get('source_url') or '')
                 if c not in selected:continue
                 verified_now=bool(item.get('collected_online') if collection_info else item.get('online'))
                 if _allowed(item,live_only,include_imports) and tariff_value(item,p) is not None:
@@ -154,7 +154,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
                 status=('Введено вручную' if item.get('manual') else 'Проверено при сборе' if collection_info and verified_now else 'Файл пользователя' if item.get('uploaded') else 'LIVE' if not collection_info and item.get('online')
                         else 'Сохранённая цена' if item.get('price') is not None else 'Нет данных')
                 if collection_info and item.get('availability')=='on_request':status='По запросу'
-                if item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':status+=' · расчётная цена за кг'
+                if item.get('rate_basis')=='calculated_intercity_total_divided_by_weight':status+=' · калькулятор'
                 if item.get('bulk_status')=='pending':status='Не проверено'
                 record=[c,*route,p['label'],item.get('comparison_value') if allowed else None,status,
                               item.get('captured_at'),item.get('source_url'),item.get('calculation_basis'),
@@ -251,7 +251,7 @@ def build_workbook(origin, destination, selected, *, live_only=False, include_im
             ('Актуальность','Дата создания Excel не обновляет цены. Даты получения и документов указаны в «Источники». Сохранённые цены требуют проверки перед коммерческим предложением.'),
             ('Время цен','Цены проверялись последовательно. Дата каждого источника указана в «Источники». Это не одновременный снимок всех сайтов.'),
             ('Источники','Выбранный пользователем документ имеет приоритет для его строк. В автоматическом режиме: онлайн-цена, затем документ, затем последнее сохранённое значение. Даты и источники сохранены.' if collection_info.get('include_imports') else 'Онлайн-ответы; при неудачном обновлении — последнее сохранённое онлайн-значение с исходной датой. Файлы пользователя исключены.'),
-            ('Весовые источники','До 50 кг — сумма отправки; от 100 кг — руб/кг. Для Байкал Сервиса допустима расчётная цена: сумма перевозки / вес. Такие ячейки отмечены примечанием «Расчётная», исходная сумма и параметры — на листе «Источники». Остальные значения — ставки прайса.'),
+            ('Весовые источники','До 50 кг — сумма отправки; от 100 кг — руб/кг. Для калькуляторов Байкал Сервиса и ПЭК цена за кг: сумма перевозки / вес. Такие ячейки отмечены примечанием «Калькулятор:», исходная сумма и параметры — на листе «Источники». Остальные значения — ставки прайса.'),
             ('Отсутствующие цены','Пустая ячейка: числовой тариф не получен, не опубликован или исключён фильтром. Причина — в Источниках. Это не нулевая стоимость.')]:
             report.append([label,value])
         for label,value in collection_info.get('source_notes',[]):

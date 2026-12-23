@@ -358,7 +358,7 @@ def _route_quote(company: str, origin: str, destination: str, profile_id: str, p
     base_item=((base_pack.get("profiles") or {}).get(profile_id) or {}).get(company,{"kind":"missing","price":None}) or {}
     live_item=((live.get("profiles") or {}).get(profile_id) or {}).get(company)
     uploaded_item=((imports.get('profiles') or {}).get(profile_id) or {}).get(company)
-    live_current=bool(isinstance(live_item,dict) and live_item.get('kind')=='exact'
+    live_current=bool(isinstance(live_item,dict) and not live_item.get("archive_only") and live_item.get('kind')=='exact'
                       and live_item.get('price') is not None and live_item.get('attempt_id')
                       and live_item.get('attempt_id')==company_live.get('current_attempt_id')
                       and company_live.get('attempt_status') in {'success','partial'}
@@ -369,6 +369,8 @@ def _route_quote(company: str, origin: str, destination: str, profile_id: str, p
     # A shipment total is not a published heavy-weight rate. Use the same
     # per-cell decision in the route view and in both workbook layouts.
     heavy=not p.get('is_minimum_profile') and p['weight_kg']>=100
+    if company=='ПЭК' and heavy and uploaded_item and uploaded_item.get('rate_per_kg') and not (live_item or {}).get('rate_per_kg'):
+        live_current=False
     if heavy and live_current and not live_item.get('rate_per_kg') and uploaded_item and uploaded_item.get('rate_per_kg'):
         from .baikal import calculated_weight_rate,PAGE
         live_current=bool(company=='Байкал Сервис' and live_item.get('source_url')==PAGE
@@ -386,7 +388,7 @@ def _route_quote(company: str, origin: str, destination: str, profile_id: str, p
     row_attempt=item.get("attempt_id") if use_live and not uploaded else None
     current_attempt=company_live.get("current_attempt_id")
     current_status=company_live.get("attempt_status")
-    online=bool(not unavailable and not uploaded and use_live and row_attempt and row_attempt==current_attempt and current_status in {"success","partial"}
+    online=bool(not item.get("archive_only") and not unavailable and not uploaded and use_live and row_attempt and row_attempt==current_attempt and current_status in {"success","partial"}
                 and age_seconds(item.get('captured_at')) < LIVE_TTL_SECONDS)
     if uploaded:
         freshness='user_document'
@@ -447,11 +449,12 @@ def _route_quote(company: str, origin: str, destination: str, profile_id: str, p
         if not uploaded and current_status=="failed" and company_live.get("last_error"):
             msg += " Последнее обновление завершилось ошибкой; сохранённое значение не выдано за LIVE."
         calculated_rate=None
-        if company=='Байкал Сервис' and use_live and not uploaded and weight>=100 and not p.get('is_minimum_profile') and item.get('rate_per_kg') is None:
+        if company in ('Байкал Сервис','ПЭК') and use_live and not uploaded and weight>=100 and not p.get('is_minimum_profile') and item.get('rate_per_kg') is None:
             from .baikal import calculated_weight_rate, PAGE
+            if company=='ПЭК':from .pek_city import PAGE
             if source_url==PAGE:calculated_rate=calculated_weight_rate(item,weight)
         if calculated_rate is not None:
-            explanation=f'Расчётная цена за кг: {float(price):g} ₽ / {weight:g} кг = {calculated_rate:g} ₽/кг; объём {item["volume_m3"]:g} м³. Это отношение суммы к весу, не опубликованная ставка прайса.'
+            explanation=f'Калькулятор: цена за кг: {float(price):g} ₽ / {weight:g} кг = {calculated_rate:g} ₽/кг; объём {item["volume_m3"]:g} м³. Это отношение суммы к весу, не опубликованная ставка прайса.'
             base['calculation_basis']=base['calculation_basis']+' '+explanation
             msg+=' '+explanation
         return {**base,"status":"ok","price":float(price),"comparison_value":float(price),"price_is_minimum":False,

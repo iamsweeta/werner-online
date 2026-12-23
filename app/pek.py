@@ -36,7 +36,8 @@ def _quote(cached,destination):
     row_no,row,columns,mi,conditions=found[0]
     def price(i):
         if i>=len(row) or norm(row[i]) in ('','-','—','–','по запросу','нет'):return None
-        return number(re.sub(r'\s*(?:руб\.?|₽)$','',norm(row[i])))
+        try:return number(re.sub(r'\s*(?:руб\.?|₽)$','',norm(row[i])))
+        except ValueError:return None
     minimum=price(mi)
     tiers=[];fixed=[]
     for i,small,lo,hi in columns:
@@ -46,7 +47,8 @@ def _quote(cached,destination):
     if minimum is None and tiers:
         # Without a floor the published rate is valid but a calculated
         # shipment amount cannot be confirmed.
-        raise ValueError('ПЭК: отсутствует минимальная плата в строке '+str(row_no))
+        if not fixed:raise ValueError('ПЭК: отсутствует минимальная плата в строке '+str(row_no))
+        tiers=[]
     values=values_from_tiers(tiers,fixed=fixed,minimum=minimum)
     return values,{**conditions,'source_row':row_no,'route_verified':True,
         'calculation_basis':'ПЭК · '+conditions['sheet']+' · строка '+str(row_no)+'. Фиксированный тариф малого груза, далее максимум из минимальной платы и веса × ставки. Без дополнительных услуг.'}
@@ -59,8 +61,9 @@ def _header(rows):
     for n,row in enumerate(rows,1):
         if n>85:break
         names=[re.sub(r'[\s–—-]+',' ',norm(v)).strip(' .:') for v in row]
-        dst=[i for i,v in enumerate(names) if v in {'город получатель','город получения','город назначения','пункт назначения','куда','город доставки'}]
-        src=[i for i,v in enumerate(names) if v in {'город отправитель','город отправления','пункт отправления','откуда'}]
+        dst=[i for i,v in enumerate(names) if v in {'город получатель','город получения','город назначения','пункт назначения','куда','город доставки','пункт получения','город назначения груза','получатель'}]
+        src=[i for i,v in enumerate(names) if v in {'город отправитель','город отправления','пункт отправления','откуда','отправитель','город отправки'}]
+        if not dst and not src:dst=[i for i,v in enumerate(names) if v in {'город','город филиала'}]
         if len(dst)==1 and len(src)<=1 and previous:
             dest=dst[0];dep=src[0] if src else None
             if dep is None:
@@ -83,7 +86,9 @@ def _header(rows):
                     for i in range(start,end):
                         label=norm(row[i]) if i<len(row) else ''
                         if 'кг' not in label:break
-                        label=label.split('кг')[0].strip()+' кг'
+                        label=re.sub(r'(\d)\s*кг\s*(?=до\b|[-–—])',r'\1 ',label)
+                        if not re.search(r'кг\s*(?:и более|и выше|\+)',label):
+                            label=label.split('кг')[0].strip()+' кг'
                         limits=_strict_weight_range(re.sub(r'^от\s+([\d ]+)\s+до\s+',r'\1-',label))
                         if not limits:raise ValueError('ПЭК: непонятная граница веса '+label)
                         low,high=limits
@@ -122,10 +127,12 @@ def _index(sheets,origin):
 
 
 def _read_origin(path,origin):
-    if path.suffix.lower()=='.xls':
+    with path.open('rb') as f:signature=f.read(8)
+    if signature.startswith(bytes.fromhex('d0cf11e0')):
         from .tariff_documents import workbook_rows
         return _index(workbook_rows(path.read_bytes()),origin)
-    wb=load_workbook(path,read_only=True,data_only=True)
+    from io import BytesIO
+    wb=load_workbook(path if path.suffix.lower()==".xlsx" else BytesIO(path.read_bytes()),read_only=True,data_only=True)
     try:return _index(((ws.title,ws.iter_rows(max_col=40,values_only=True)) for ws in wb),origin)
     finally:wb.close()
 
@@ -146,3 +153,128 @@ def parse_bytes(raw,origin,destination):
     if not data:raise ValueError('ПЭК: нужен Excel «Тарифы на услуги перевозки» или «Из филиала» с городами и ставками в рублях. Проверьте раздел и направление.')
     values,meta=_quote(data.get(normalize_city(origin),{}),normalize_city(destination))
     return values,dict(meta,parser='ПЭК · таблица межтерминальных перевозок')
+
+
+def auto_amount(reply, cargo):
+    """Only direct, terminal-to-terminal road transport, never door services."""
+    if not isinstance(reply,dict) or any(reply.get(k) for k in ('error','errors','Error','hasError')):
+        raise ValueError('ПЭК не подтвердил автоперевозку')
+    echo=reply.get('params_request')
+    if not isinstance(echo,dict) or str(echo.get('calculationCurrencyCode')) not in ('643','810'):
+        raise ValueError('ПЭК: не подтверждена валюта')
+    for key,field in [('totalWeight','weight'),('totalVolume','volume')]:
+        if not math.isclose(number(echo.get(key)),cargo[field],rel_tol=1e-5,abs_tol=1e-6):
+            raise ValueError('ПЭК: другие параметры груза')
+    auto=reply.get('auto')
+    if isinstance(auto,list) and len(auto)==1:auto=auto[0]
+    if not isinstance(auto,list) or len(auto)!=3 or not isinstance(auto[0],str):
+        raise ValueError('ПЭК: нет отдельной стоимости автоперевозки')
+    label=norm(auto[0])
+    if not re.search('авто|перевозк|межтерминальн',label) or re.search('забор|адрес|страх|упаков|авиа|надбав|скидк|сбор за',label):
+        raise ValueError('ПЭК: неоднозначная услуга')
+    return round(number(auto[2]),2)
+
+
+def calculator(origin,destination,missing,should_stop):
+    from . import pek_city as api
+    from datetime import datetime
+    import time
+    deadline=time.monotonic()+65
+    rows={};errors=[]
+    with api.PublicClient(timeout=8) as client:
+        towns=client.towns()
+        dep,arr=(api.select_city(towns,c) for c in (origin,destination))
+        if dep==arr:raise ValueError('ПЭК: совпали коды филиалов')
+        failed=0
+        for p in missing:
+            left=deadline-time.monotonic()
+            if left<1 or should_stop():break
+            client.timeout=min(8,left)
+            weight=p['weight_kg']
+            params,cargo=api.make_request(dep,weight)
+            params=[(k,arr if k=='deliver[town]' else v) for k,v in params if k not in ('take[moscow]','deliver[moscow]')]
+            try:
+                reply=client.get(api.ENDPOINT,params)
+                price=auto_amount(reply,cargo)
+            except ValueError as exc:
+                errors.append(str(exc));failed+=1
+                if failed>=3:break
+                continue
+            except Exception:
+                errors.append('ПЭК: калькулятор недоступен');break
+            failed=0
+            rows[p['id']]={'kind':'exact','tariff_kind':'calculator_shipment','price':price,
+                'volume_m3':cargo['volume'],'source_url':api.PAGE,'source_type':'Калькулятор ПЭК',
+                'captured_at':datetime.now().astimezone().isoformat(timespec='seconds'),
+                'source_file':None,'sha256':None,'document_date':None,'source_row':None,
+                'transport':'requests','tax_basis':'См. калькулятор ПЭК',
+                'calculation_basis':f'ПЭК, авто, терминал {origin} ({dep}) → {destination} ({arr}), {weight:g} кг, {cargo["volume"]:g} м³, мест: {cargo["units"]}. Сумма: {price:g} ₽ без городских услуг.'}
+    if not rows:raise ValueError(errors[0] if errors else 'ПЭК: расчёт остановлен')
+    return rows
+
+
+def saved_book(origin,destination):
+    """Reuse a previously downloaded workbook, never a price from another pair."""
+    from . import v42_engine as e, data_store, document_cache, official_documents
+    from pathlib import Path
+    def books():
+        result=[]
+        for a,b in [('Москва','Санкт-Петербург'),('Санкт-Петербург','Москва')]:
+            live=e._live_pack(a,b)
+            result.extend(r['ПЭК'] for r in live.get('profiles',{}).values() if r.get('ПЭК'))
+        return sorted(result,key=lambda r:e.age_seconds(r.get('captured_at')))
+    seen=set()
+    for row in document_cache.once(('pek-archive',),books):
+        name=row.get('source_file') or ''
+        digest=row.get('sha256')
+        if not digest or digest in seen or not row.get('captured_at'):continue
+        if Path(name).name!=name or Path(name).suffix.lower() not in {'.xls','.xlsx'}:continue
+        if not re.fullmatch(r'https://(?:www[.])?pecom[.]ru/upload/tarifi/[^/?]+[.]xlsx?(?:[?].*)?',row.get('source_url') or '',re.I):continue
+        seen.add(digest)
+        try:
+            def verified():
+                path=data_store.materialize(e.RUNTIME_DIR/'downloads'/name)
+                if hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise ValueError('Хеш файла не совпадает')
+                return path
+            path=document_cache.once(('pek-local',digest),verified)
+            prices,parsed=parse_route(path,origin,destination)
+            official_documents._check_current_document(parsed)
+        except Exception:continue
+        existing=e._live_pack(origin,destination).get('profiles',{})
+        prices={k:dict(v,archive_only=True) for k,v in prices.items() if not existing.get(k,{}).get('ПЭК',{}).get('price')}
+        if not prices:return None
+        meta={k:row[k] for k in ('captured_at','source_file','source_url','sha256')}
+        return prices,dict(meta,**parsed,origin=origin,destination=destination,archive_only=True,
+            source_type='Сохранённый Excel ПЭК',partial_errors=['ПЭК: использован сохранённый прайс от '+row['captured_at'][:10]])
+    return None
+
+
+def collect_route(origin,destination,should_stop):
+    from . import official_documents,document_cache
+    from .v42_engine import COMMON_PROFILES
+    error="ПЭК: нет цен в документе"
+    try:
+        values,meta=official_documents.collect('ПЭК',origin,destination)
+    except (ValueError,RuntimeError,OSError) as exc:
+        if document_cache.active():
+            archive=None if should_stop() else saved_book(origin,destination)
+            if archive:return archive
+            raise
+        error=str(exc)
+        values={};meta={'origin':origin,'destination':destination}
+    missing=[p for p in COMMON_PROFILES if not p.get('is_minimum_profile') and p['id'] not in values]
+    if missing and not document_cache.active() and not should_stop():
+        try:
+            extra=calculator(origin,destination,missing,should_stop)
+            if not values:
+                first=next(iter(extra.values()))
+                meta.update({k:first[k] for k in ('source_url','source_type','captured_at','calculation_basis')})
+            values.update(extra)
+        except Exception as exc:
+            if not values and not should_stop():
+                archive=saved_book(origin,destination)
+                if archive:return archive
+            if not values:raise RuntimeError(error+' Калькулятор ПЭК: '+str(exc).split(' В «Прайсы')[0][:150]) from exc
+    gaps=[p['range_weight'] for p in missing if p['id'] not in values]
+    if gaps:meta['partial_errors']=['ПЭК: '+', '.join(gaps)]
+    return values,meta

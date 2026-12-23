@@ -1390,6 +1390,8 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
                 result={'company':c,'ok':True,'rows':len(vals),'message':f'{c}: загружено диапазонов: {len(vals)}'}
                 if (meta or {}).get('partial_errors'):
                     result.update({'partial':True,'message':f'{c}: загружено {len(vals)} из 28 весов; часть запросов не завершилась'})
+            if (meta or {}).get('archive_only'):
+                result.update({'message':meta['partial_errors'][0]})
             rows=int((result or {}).get('rows') or 0)
             if not rows:raise ValueError('Не получено ни одной тарифной строки')
             partial_error=('Не все веса загружены: '+' | '.join(meta['partial_errors'])) if (meta or {}).get('partial_errors') else None
@@ -1424,8 +1426,8 @@ def collect_selected(companies:list[str], origin:str, destination:str, profile_i
             from . import document_cache
             document_cache.check_budget(c)
             if c=='ПЭК':
-                from .official_documents import collect as official
-                vals,meta=official(c,origin,destination);return finish(c,vals,meta)
+                from .pek import collect_route
+                vals,meta=collect_route(origin,destination,should_stop);return finish(c,vals,meta)
             if c in online_tariffs.ADAPTERS:
                 if full_grid and c=='Пролайн' and {normalize_city(origin),normalize_city(destination)}!={'Москва','Санкт-Петербург'}:
                     from .proline import collect as proline_grid
