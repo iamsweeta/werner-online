@@ -107,6 +107,7 @@ def preview(raw, filename, company, origin, destination,document_id=None):
     if parsed.get('ocr'):
         from .scan_ocr import WARNING
         warnings.insert(0,WARNING)
+    if parsed.get('origin_terminal'):warnings.append('Терминал отправления: '+parsed['origin_terminal'])
     stamp=parsed.get('document_date')
     if stamp:
         d=date.fromisoformat(stamp)

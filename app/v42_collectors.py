@@ -572,7 +572,7 @@ def _newline_rates(headers:list[str],cells:list[str]):
     return minimum,sorted(rates)
 
 
-def _newline_pdf_values(pdf_bytes: bytes, destination: str) -> tuple[float,list[tuple[float,float]],str]:
+def _newline_index(pdf_bytes):
     from .tariff_documents import pdf_reader,parsed_once
     def read_index():
         from .legacy_backend import _newline_parse_layout_text
@@ -587,12 +587,16 @@ def _newline_pdf_values(pdf_bytes: bytes, destination: str) -> tuple[float,list[
             routes.update(_newline_parse_layout_text(text,source_file="NL002-live.pdf",page_no=page_no))
     
         return routes,page_texts
-    routes,page_texts=parsed_once('newline-route-index',pdf_bytes,read_index)
+    return parsed_once("newline-route-index",pdf_bytes,read_index)
+
+
+def _newline_pdf_values(pdf_bytes: bytes, destination: str) -> tuple[float,list[tuple[float,float]],str]:
+    routes,page_texts=_newline_index(pdf_bytes)
 
     wanted=_norm(destination)
     route_names=[name for name in routes if _norm(name)==wanted]
     if wanted=="москва":
-        route_names += [name for name in routes if _norm(name).startswith("москва-") or _norm(name).startswith("москва ")]
+        route_names += [name for name in routes if _norm(name) in ("москва-юг","москва-север")]
     route_names=list(dict.fromkeys(route_names))
 
     # Fallback for PDF editions where column spacing/layout extraction changed:
@@ -601,7 +605,7 @@ def _newline_pdf_values(pdf_bytes: bytes, destination: str) -> tuple[float,list[
         rub_re=re.compile(r"(?<!\d)(\d[\d \u00a0]*(?:[,.]\d+)?)\s*руб\.?",re.I)
         for page_no,text in page_texts:
             for raw in text.splitlines():
-                if "москва" not in _norm(raw): continue
+                if not re.match(r"^\s*Москва(?:[-–—](?:Юг|Север))?\s{2,}(?:\d+|по запросу)",raw,re.I): continue
                 vals=[_num(x) for x in rub_re.findall(raw)]
                 vals=[float(x) for x in vals if x is not None and x>0]
                 if len(vals)>=4:
@@ -639,8 +643,31 @@ def _newline_pdf_values(pdf_bytes: bytes, destination: str) -> tuple[float,list[
     _,route_name,minimum,rates=min(schedules,key=lambda x:x[0])
     return minimum,rates,route_name
 
+def newline_header(pdf):
+    """Read the actual departure terminal. Never rely on the uploaded filename."""
+    from .tariff_documents import pdf_reader,parsed_once
+    def read():
+        text=pdf_reader(pdf).pages[0].extract_text() or ''
+        text=re.sub(r'\s*[-‐‑‒–—−]\s*','-',text)
+        m=re.search(r'Междугородн(?:яя|ая)\s+доставка\s+из\s+(?:г(?:орода)?\.?\s*)?([^\n\r]+)',text,re.I)
+        if not m:raise ValueError('Новая Линия: на первой странице не найден заголовок междугородней доставки с городом отправления.')
+        name=' '.join(re.split(r'\s+Город\s+назначения\b',m[1],flags=re.I)[0].split()).strip(' .,')
+        for terminal in ('Москва-Юг','Москва-Север'):
+            if name.casefold()==terminal.casefold():return 'Москва',terminal
+        from .cities import city_names
+        city=normalize_city(name)
+        if city not in city_names():raise ValueError('Новая Линия: не удалось подтвердить город в заголовке PDF: '+name[:75])
+        return city,city
+    return parsed_once('nl-header',pdf,read)
+
+
 def _confirm_pdf_origin(pdf, origin, company):
     from .tariff_documents import pdf_reader
+    if company=='Новая Линия':
+        city,terminal=newline_header(pdf)
+        if origin not in (city,terminal):
+            raise ValueError(f'Новая Линия: в PDF указано отправление «{terminal}», выбрано «{origin}».')
+        return terminal
     reader=pdf_reader(pdf)
     header=' '.join((reader.pages[0].extract_text() or '').split())
     label='Междугородняя доставка' if company=='Новая Линия' else 'Тарифы на перевозку груза'
@@ -687,17 +714,26 @@ def collect_kit(origin,destination):
 
 
 def collect_newline(origin="Санкт-Петербург",destination="Москва") -> dict[str,Any]:
-    from_id,origin_terminal=carrier_catalogs.newline_origin(origin)
-    source_id="NL-"+route_slug(origin,destination)
-    url=f"https://tknl.ru/price/dev.php?AJAX=N&RESULT=Y&PDF=Y&SERVICE=DELIVERY&FROM={from_id}&TO%5B%5D=ALL"
-    dl=_bounded_source_download({"id":source_id,"company":"Новая Линия","block_title":f"{origin}-{destination}","url":url,"reference_url":"https://tknl.ru/price/","document_format":"PDF"})
-    if dl.get("status")!="downloaded":
-        raise RuntimeError(f"Новая Линия: {dl.get('error') or 'PDF не загружен'}")
-    pdf=Path(str(dl["path"])).read_bytes(); transport=str(dl.get("connector") or "v42")
-    if not pdf.startswith(b"%PDF"):
-        raise RuntimeError(f"Новая Линия: endpoint вернул не PDF ({len(pdf)} bytes, {pdf[:40]!r})")
-    _confirm_pdf_origin(pdf,origin_terminal,"Новая Линия")
-    minimum,rates,route_name=_newline_pdf_values(pdf,destination)
+    errors=[]
+    # Prefer the usual departure. Only retry the other Moscow terminal
+    # when the first one cannot supply this route. Never combine their rows.
+    for request in ([origin,'Москва-Юг'] if origin=='Москва' else [origin]):
+        try:
+            from_id,origin_terminal=carrier_catalogs.newline_origin(request)
+            source_id="NL-"+route_slug(origin,destination)+"-"+str(from_id)
+            url=f"https://tknl.ru/price/dev.php?AJAX=N&RESULT=Y&PDF=Y&SERVICE=DELIVERY&FROM={from_id}&TO%5B%5D=ALL"
+            dl=_bounded_source_download({"id":source_id,"company":"Новая Линия","block_title":f"{origin}-{destination}","url":url,"reference_url":"https://tknl.ru/price/","document_format":"PDF"})
+            if dl.get("status")!="downloaded":raise RuntimeError(dl.get("error") or "PDF не загружен")
+            pdf=Path(str(dl["path"])).read_bytes();transport=str(dl.get("connector") or "v42")
+            if not pdf.startswith(b"%PDF"):raise ValueError("Получен не PDF")
+            _confirm_pdf_origin(pdf,origin_terminal,"Новая Линия")
+            minimum,rates,route_name=_newline_pdf_values(pdf,destination)
+            break
+        except (ValueError,RuntimeError,OSError) as exc:
+            errors.append(exc)
+    else:
+        if all(isinstance(exc,UnpublishedTariff) for exc in errors):raise errors[0]
+        raise RuntimeError("Новая Линия: "+"; ".join(str(exc)[:210] for exc in errors))
     vals={"min":{"kind":"exact","price":round(minimum,2)}}
     for p in COMMON_PROFILES:
         if p.get("is_minimum_profile"): continue
@@ -706,7 +742,7 @@ def collect_newline(origin="Санкт-Петербург",destination="Моск
             vals[p["id"]]={"kind":"exact","price":round(max(minimum,w*r),2),"rate_per_kg":r,"minimum":minimum}
     if len(vals)<12: raise RuntimeError(f"Новая Линия: слишком мало валидных диапазонов из PDF: {len(vals)}")
     missing=[p['id'] for p in COMMON_PROFILES if not p.get('is_minimum_profile') and p['id'] not in vals]
-    extra_meta={'unavailable_profiles':{},'missing_profile_errors':{}}
+    extra_meta={'unavailable_profiles':{},'missing_profile_errors':{},'calculation_basis':f'Прайс Новой Линии: {origin_terminal} → {route_name}. По весу с учётом минимума.'}
     from .document_cache import active as bulk_active
     if missing and bulk_active():
         # The all-destination PDF is authoritative for the bulk rate matrix.

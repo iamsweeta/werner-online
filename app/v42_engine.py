@@ -285,7 +285,7 @@ def save_live_update(company: str, origin: str, destination: str, profile_values
                  "attempt_id":aid,"captured_at":item.get("captured_at") or captured_at,"data_origin":"online",
                  "source_type":item.get("source_type") or meta.get("source_type"),"source_url":item.get("source_url") or meta.get("source_url"),
                  "destination_variant":item.get("destination_variant") or meta.get("destination_variant"),"transport":item.get("transport") or meta.get("transport") or meta.get("browser")}
-            row.update({k: item.get(k,meta.get(k)) for k in ('source_file','sha256','calculation_basis','volume_m3','document_date','source_page','source_row','tax_basis')})
+            row.update({k: item.get(k,meta.get(k)) for k in ('source_file','sha256','origin_terminal','calculation_basis','volume_m3','document_date','source_page','source_row','tax_basis')})
             live.setdefault("profiles",{}).setdefault(pid,{})[company]=row
         company_meta.update({k:v for k,v in meta.items() if v is not None})
         company_meta.update({"current_attempt_id":aid,"last_success_at":captured_at,"data_origin":"online"})
@@ -409,7 +409,7 @@ def _route_quote(company: str, origin: str, destination: str, profile_id: str, p
     base={
         "company":company,"company_label":COMPANY_LABELS.get(company,company),"comparison_unit":"₽",
         "source_type":source_type or "Официальный источник","source_url":source_url,"captured_at":captured_at,
-        "pricing_engine":"v52_saved_sources","profile_id":profile_id,"destination_variant":destination_variant,"origin_terminal":item.get("origin_terminal") if uploaded else company_live.get("origin_terminal") if use_live else None,
+        "pricing_engine":"v52_saved_sources","profile_id":profile_id,"destination_variant":destination_variant,"origin_terminal":item.get("origin_terminal") if uploaded else (item.get("origin_terminal") or company_live.get("origin_terminal")) if use_live else None,
         "data_origin":data_origin,"online":online,"freshness":freshness,"uploaded":uploaded,
         "document_id":item.get('document_id') if uploaded else None,
         "document_selected":bool(uploaded and item.get('document_selected')),

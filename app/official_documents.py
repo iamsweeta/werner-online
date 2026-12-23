@@ -110,12 +110,49 @@ def _vozovoz_generate_uncached(dep,arr):
     return list(dict.fromkeys(urls))
 
 
+def _pek_branch(origin):
+    from .cities import city_slug
+    # The Moscow outgoing workbook is also listed in document_sources.json.
+    if origin=='Москва':
+        return 'https://pecom.ru/upload/tarifi/iz_g_moskva.xls'
+    slug=city_slug(origin)
+    page='https://pecom.ru/all-dir/'+slug+'/'
+    soup=BeautifulSoup(carrier_catalogs.catalog_bytes(page),'lxml')
+    links=set()
+    for a in soup.select('a[href]'):
+        parts=urlsplit(urljoin(page,a['href']))
+        if parts.scheme!='https' or parts.netloc not in ('pecom.ru','www.pecom.ru'):continue
+        if not re.fullmatch(r'/upload/tarifi/iz_g_[a-z0-9_-]+\.xlsx?',parts.path,re.I):continue
+        if parts.path.split('/')[-1].split('.')[0][5:].replace('_','-')==slug:
+            links.add(parts.geturl())
+    if len(links)!=1:raise ValueError('ПЭК: не найден однозначный исходящий Excel филиала '+origin)
+    return links.pop()
+
+
+def _pek_collect(origin,destination):
+    from . import document_cache,pek,legacy
+    from .cities import UnpublishedTariff
+    errors=[]
+    for branch in (False,True):
+        try:
+            url=(document_cache.once(('pek-branch',origin),lambda:_pek_branch(origin)) if branch
+                 else 'https://pecom.ru/upload/tarifi/vse_goroda.xlsx')
+            fmt=urlsplit(url).path.rsplit('.',1)[1].upper()
+            raw,meta=fetch('ПЭК',origin,destination,url,fmt,'https://pecom.ru/')
+            values,parsed=pek.parse_route(legacy.DOWNLOAD_DIR/meta['source_file'],origin,destination)
+            _check_current_document(parsed)
+            return values,meta,parsed
+        except (ValueError,RuntimeError,OSError) as exc:
+            errors.append(exc)
+    if any(isinstance(err,UnpublishedTariff) for err in errors):
+        raise next(err for err in errors if isinstance(err,UnpublishedTariff))
+    raise RuntimeError('ПЭК: сводная книга и прайс филиала недоступны. '+ '; '.join(str(err)[:160] for err in errors)
+                       +'. Загрузите Excel «Из филиала» в разделе «Прайс-листы».')
+
+
 def collect(company,origin,destination):
     if company=='ПЭК':
-        raw,meta=fetch(company,origin,destination,'https://pecom.ru/upload/tarifi/vse_goroda.xlsx','XLSX','https://pecom.ru/')
-        from .legacy import DOWNLOAD_DIR
-        from .pek import parse_route
-        values,parsed=parse_route(DOWNLOAD_DIR/meta['source_file'],origin,destination)
+        values,meta,parsed=_pek_collect(origin,destination)
     elif company in {'Werner','Главтрасса'}:
         domain='wernerus.ru' if company=='Werner' else 'glavtrassa.ru'
         page=f'https://{domain}/clients/prices/'

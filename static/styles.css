@@ -48,3 +48,7 @@ html[data-theme=light] :is(.app-shell,.sidebar,.topbar,.page,.card,.table-wrap,.
 .storage-warning .text-button{margin-left:12px}
 .controls-card>.filters>.unit-mode-note{grid-column:1/-1;grid-row:2}
 @media(max-width:520px){.controls-card>.filters>.unit-mode-note{grid-row:auto}.storage-warning a{display:block;margin:10px 0 0!important}}
+
+.rate-help {font-size:12px;line-height:1.4;color:var(--muted);white-space:normal;}
+.rate-help summary {cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;}
+.rate-help[open] span {display:block;width:155px;padding:6px 0;text-align:left;}

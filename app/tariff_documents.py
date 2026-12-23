@@ -395,7 +395,7 @@ def _parse_document(raw, filename, company, origin, destination):
             return parse_dellin(raw,origin,destination)
         if company in {'КИТ','Новая Линия'}:
             from . import v42_collectors as c
-            c._confirm_pdf_origin(raw,origin,company)
+            terminal=c._confirm_pdf_origin(raw,origin,company)
             if company=='КИТ':
                 # The existing geometry parser accepts paths; temporary file has no fallback identity.
                 import tempfile
@@ -406,6 +406,10 @@ def _parse_document(raw, filename, company, origin, destination):
             else:
                 minimum,rates,variant=c._newline_pdf_values(raw,destination)
                 vals=values_from_tiers([(0,hi,r) for hi,r in rates],minimum=minimum)
+                details={'origin_terminal':terminal,'destination_variant':variant,
+                    'calculation_basis':f'Прайс Новой Линии: {terminal} → {variant}. По весу с учётом минимума.'}
+                for v in vals.values():v.update(details)
+                return vals,dict(details,parser=company+' · PDF · '+terminal,route_verified=True,document_date=dated(first))
             return vals,{'parser':company+' · официальный макет PDF','route_verified':True,'document_date':dated(first)}
         return parse_generic_pdf(raw,company,origin,destination)
     # A standard template is available to all 17 companies, including native parsers.
@@ -416,7 +420,7 @@ def _parse_document(raw, filename, company, origin, destination):
         return parse_generic_workbook(raw,company,origin,destination)
     if company=='Возовоз':return parse_vozovoz(raw,origin,destination)
     if company in {'Werner','Главтрасса'}:return parse_werner(raw,origin,destination,company=company)
-    if company=='ПЭК' and ext=='.xlsx':return parse_pek(raw,origin,destination)
+    if company=='ПЭК' and ext in {'.xls','.xlsx'}:return parse_pek(raw,origin,destination)
     if company in {'Фортуна','ЭкспедицияПлюс'} and ext=='.xlsx':
         from .online_tariffs import parse_workbook
         return parse_workbook(company,raw,origin,destination),{'parser':company+' · исходящая таблица XLSX','route_verified':True,

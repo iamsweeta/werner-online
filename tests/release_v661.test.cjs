@@ -29,6 +29,7 @@ const root=path.resolve(__dirname,'..'),pause=ms=>new Promise(r=>setTimeout(r,ms
  assert.match($('graphLegend').querySelector('[data-company="Байкал Сервис"]').textContent,/расчётная/);
  assert.match($('graphDescription').textContent,/расчётная/);
  $('mobileCompanySelect').value='Байкал Сервис';$('mobileCompanySelect').dispatchEvent(new w.Event('change'));
+ assert.match($('mobileMatrixBody').querySelector('.rate-help').textContent,/Калькулятор Байкал Сервиса.*÷.*кг/);
  assert.match($('mobileMatrixBody').textContent,/≈ 30[,.]29/);
  assert.ok(Number($('rateChart').querySelector('svg').getAttribute('viewBox').split(' ')[2])<=375);
  assert.deepEqual(errors,[]);w.close();console.log('PASS 66.1: saved Baikal response -> API -> marked calculated kg table/chart/mobile, small shipment units retained');

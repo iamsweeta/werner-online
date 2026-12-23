@@ -52,7 +52,7 @@ class DownloadTests(unittest.TestCase):
 
     def test_tls_failure_uses_verified_tls12_transport(self):
         good=net.Download(b'%PDF-tariff','https://carrier.test/price.pdf','requests-tls12')
-        with patch.object(net,'_requests_download',side_effect=[requests.exceptions.SSLError('UNEXPECTED_EOF'),good]) as fetch:
+        with patch.object(net,'_curl_download',side_effect=[requests.exceptions.SSLError('UNEXPECTED_EOF'),good]) as fetch:
             response=net.download(good.url,expected='PDF')
         self.assertEqual(response.content,b'%PDF-tariff')
         self.assertTrue(fetch.call_args.kwargs['tls12'])
@@ -62,22 +62,22 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(adapter.context.verify_mode,ssl.CERT_REQUIRED)
         self.assertTrue(adapter.context.check_hostname)
 
-    def test_independent_cffi_backend_recovers_when_requests_fails(self):
+    def test_independent_cffi_backend_recovers_when_curl_fails(self):
         result=net.Download(b'{"price":100}','https://carrier.test/api/','curl-cffi-tls12')
-        with patch.object(net,'_requests_download',side_effect=TimeoutError('timeout')) as req, patch.object(net,'_cffi_download',return_value=result) as independent:
+        with patch.object(net,'_curl_download',side_effect=TimeoutError('timeout')) as req, patch.object(net,'_cffi_download',return_value=result) as independent:
             self.assertEqual(net.download(result.url,expected='JSON').transport,'curl-cffi-tls12')
         self.assertEqual(req.call_count,2);independent.assert_called_once()
 
     def test_shared_budget_stops_further_transports(self):
         clock=[100.0]
         def slow(*args,**kwargs):clock[0]+=16;raise TimeoutError('timeout')
-        with patch.object(net.time,'monotonic',side_effect=lambda:clock[0]),patch.object(net,'_requests_download',side_effect=slow) as req,patch.object(net,'_cffi_download') as cffi:
+        with patch.object(net.time,'monotonic',side_effect=lambda:clock[0]),patch.object(net,'_curl_download',side_effect=slow) as req,patch.object(net,'_cffi_download') as cffi:
             with self.assertRaises(net.DownloadError):net.download('https://carrier.test',timeout=16)
         self.assertEqual(req.call_count,1);cffi.assert_not_called()
 
     def test_authorization_failure_does_not_try_other_transports(self):
         rejected=net.Download(b'Unauthorized','https://carrier.test','requests',status_code=401)
-        with patch.object(net,'_requests_download',return_value=rejected) as req,patch.object(net,'_cffi_download') as other:
+        with patch.object(net,'_curl_download',return_value=rejected) as req,patch.object(net,'_cffi_download') as other:
             with self.assertRaisesRegex(net.RejectedResponse,'401'):net.download(rejected.url)
         self.assertEqual(req.call_count,1);other.assert_not_called()
 
@@ -87,7 +87,7 @@ class DownloadTests(unittest.TestCase):
                (net.Download(b'%PDF-file','https://other.test/price','requests'),'PDF'),
                (net.Download(b'%PDF-file','http://carrier.test/price','requests'),'PDF')]
         for result,fmt in cases:
-            with self.subTest(fmt=fmt,url=result.url),patch.object(net,'_requests_download',return_value=result):
+            with self.subTest(fmt=fmt,url=result.url),patch.object(net,'_curl_download',return_value=result):
                 with self.assertRaises(net.RejectedResponse):net.download('https://carrier.test/price',expected=fmt)
 
     def test_download_size_limit_and_curl_does_not_disable_verification(self):
@@ -99,7 +99,7 @@ class DownloadTests(unittest.TestCase):
             Path(cmd[cmd.index('--output')+1]).write_bytes(b'current')
             return type('Result',(),{'returncode':0,'stdout':b'200\nhttps://carrier.test/final\ntext/plain','stderr':b''})()
         with patch.object(net.subprocess,'run',side_effect=run):
-            result=net._curl_download('https://carrier.test',{},10)
+            result=net._curl_download('https://carrier.test',{},10,tls12=True)
         self.assertEqual(result.url,'https://carrier.test/final');self.assertEqual(result.content,b'current')
 
     def test_windows_cyrillic_console_and_error_categories(self):
@@ -130,9 +130,9 @@ class RouteTests(unittest.TestCase):
             with self.subTest(html=html),self.assertRaises(RuntimeError):col._route_soup(html.encode(),final,url,*self.route)
 
     def test_default_lower_bound_does_not_start_browser_or_claim_control_volume(self):
-        lower={'price':588,'status':'ok','price_is_minimum':True,'source_type':'Официальная маршрутная страница','source_url':'https://www.baikalsr.ru/city/spb__moscow/','browser':'requests'}
+        lower={'price':588,'status':'ok','price_is_minimum':True,'source_type':'Официальная маршрутная страница','source_url':'https://www.dellin.ru/','browser':'requests'}
         with patch.object(col,'_browser_enabled',return_value=False),patch('app.legacy_backend.load_settings',return_value={}),patch('app.public_web.calculate_from_public_site') as browser,patch.object(col,'_live_route_minimum',return_value=lower):
-            values,meta=col._collect_live_calculator('Байкал Сервис',*self.route,'w100')
+            values,meta=col._collect_live_calculator('ДЛ',*self.route,'w100')
         browser.assert_not_called();self.assertEqual(values['w100']['kind'],'lower_bound')
         self.assertIsNone(meta['volume_m3']);self.assertNotIn('0.5',meta['calculation_basis'])
 

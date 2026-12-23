@@ -277,6 +277,14 @@ def _candidates(raw,filename,company,origin):
             if origin and origin!=data['origin']:
                 raise ValueError(f'В PDF ДЛ указан город {data["origin"]}. Выберите его или автоматическое определение города.')
             return [(data['origin'],d) for d in sorted(set(data['rows'])|set(data['errors'])) if e.is_supported_route(data['origin'],d)]
+        if company=='Новая Линия':
+            from .v42_collectors import newline_header,_newline_index
+            city,terminal=newline_header(raw)
+            if origin and origin!=city:raise ValueError(f'В PDF указано отправление «{terminal}». Выберите «{city}».')
+            index,_=_newline_index(raw)
+            destinations={'Москва' if k.casefold() in ('москва-север','москва-юг') else e.normalize_city(k) for k in index}
+            if city!='Москва':destinations.add('Москва')
+            return [(city,d) for d in sorted(destinations) if e.is_supported_route(city,d)]
         reader=t.pdf_reader(raw);first=reader.pages[0].extract_text() or ''
         text='\n'.join(p.extract_text() or '' for p in reader.pages)
         if not text.strip():raise ValueError('В PDF нет текстового слоя. Используйте текстовый PDF или XLSX-шаблон для прайса.')
@@ -288,6 +296,13 @@ def _candidates(raw,filename,company,origin):
                 if re.search(r'\bиз\s+(?:г(?:орода)?\.?\s*)?'+city_pattern(city)+r'(?=\s|[,.;]|$)',first,re.I):origins.add(city)
             destinations=set(city_names())
     else:
+        if company=='ПЭК' and ext in {'.xls','.xlsx'} and not any(t.is_template_header(row) for _,rows in t.workbook_rows(raw) for row in rows[:20]):
+            from .pek import uploaded
+            data=uploaded(raw)
+            if not data:raise ValueError('ПЭК: не найден раздел межгородских перевозок. Нужен Excel «Тарифы на услуги перевозки» или «Из филиала».')
+            selected=sorted((o,d) for o in data if not origin or origin==o for d in data[o])
+            if len(selected)>MAX_ROUTES:raise ValueError('ПЭК: в книге более 2 000 маршрутов. Выберите город отправления и распознайте этот файл ещё раз.')
+            return selected
         sheets=list(t.workbook_rows(raw));generic=False;explicit_pairs=set();text='';fortuna_pairs=set()
         for title,rows in sheets:
             if company=='Фортуна':
@@ -446,6 +461,8 @@ def start_preview(raw,filename,company,origin=None,document_date=None,_resume_to
             selected_city=next(iter(native_origins)) if len(native_origins)==1 else origin
             with t.parsing_session():city_results={} if _saved else parse_cities(raw,name,company,selected=selected_city)
             routes=[];dates=set();warnings=[]
+            terminals=sorted({v['meta']['origin_terminal'] for v in parsed.values() if v['meta'].get('origin_terminal')})
+            if terminals:warnings.append('Терминал отправления: '+', '.join(terminals))
             if name!=filename:warnings.append('Имя файла исправлено: '+name+'. Содержимое проверено отдельно.')
             for (o,d),item in parsed.items():
                 stamp=item['meta'].get('document_date') or document_date
