@@ -160,8 +160,8 @@ function renderCoverage(job){
   if(rows.length){
     const filled=rows.reduce((n,r)=>n+Number(r.online||0)+Number(r.saved||0)+Number(r.document||0)+Number(r.manual||0),0),missing=rows.reduce((n,r)=>n+Number(r.missing||0),0),total=filled+missing;
     const pct=total?(100*filled/total).toLocaleString('ru-RU',{maximumFractionDigits:1}):'0';
-    wsEl('bulkFillTitle').textContent=job.routes_with_prices!=null?`С ценами: ${job.routes_with_prices} из ${job.total_routes} маршрутов`:'Заполнение';
-    wsEl('bulkFillText').textContent=`Заполнено ${pct}% тарифов`;
+    wsEl('bulkFillTitle').textContent=job.routes_with_prices!=null?`Хотя бы одна цена: ${job.routes_with_prices} из ${job.total_routes} маршрутов`:'Заполнение';
+    wsEl('bulkFillText').textContent=`Заполнено ${pct}% тарифов · ${filled.toLocaleString("ru-RU")} из ${total.toLocaleString("ru-RU")}`;
     wsEl('bulkFillSummary').classList.toggle('incomplete',missing>0);
   }
   wsEl('bulkCoverageRows').innerHTML=rows.map(r=>`<tr><td><strong>${escapeHtml(r.company)}</strong></td><td>${Number(r.online).toLocaleString('ru-RU')}</td><td>${Number(r.saved||0).toLocaleString('ru-RU')}</td><td>${Number(r.document).toLocaleString('ru-RU')}</td><td>${Number(r.manual||0).toLocaleString('ru-RU')}</td><td class="${r.missing?'coverage-missing':''}">${Number(r.missing).toLocaleString('ru-RU')}</td><td>${r.missing?`<button class="text-button" data-add-price-company="${escapeHtml(r.company)}" type="button">Добавить прайс</button>`:'Заполнено'}</td></tr>`).join('');

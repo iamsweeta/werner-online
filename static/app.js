@@ -492,24 +492,60 @@ async function updateBulkPlan(){
 }
 function exportingStatus(job){return job.export_status==='running'?'Создаю Excel из сохранённых цен.':job.export_status==='ready'?'Excel из сохранённых цен готов.':job.export_status==='error'?'Не удалось создать Excel.':'Подготавливаю выгрузку.';}
 function renderBulk(job){
-  bulkState.job=job;bulkControls();const matches=bulkMatchesSelection(job);
-  if(typeof renderCoverage==='function')renderCoverage(matches?job:{status:'idle'});
+  $('bulkStatus').dataset.tone='';bulkState.job=job;bulkControls();const matches=bulkMatchesSelection(job);
+  if(typeof renderCoverage==='function')renderCoverage(matches&&job.export_status==='ready'&&!job.export_outdated&&job.download_url?job:{status:'idle'});
   const dates=job.price_dates,node=$('bulkPriceDates');
-  if(node){node.hidden=!matches||!dates?.oldest;node.textContent=dates?.oldest?`Данные получены: ${new Date(dates.oldest).toLocaleDateString('ru-RU')} — ${new Date(dates.newest).toLocaleDateString('ru-RU')}.${dates.older_30_days?` Цен старше 30 дней: ${Number(dates.older_30_days).toLocaleString('ru-RU')}.`:''} Скачивание файла не обновляет цены.`:'';}
+  const ready=matches&&job.export_status==='ready'&&!job.export_outdated&&!!job.download_url;
+  const coverage=ready?(job.coverage||[]):[];
+  const counts=$('bulkNumbers'),n=v=>Number(v||0).toLocaleString('ru-RU');
+  const sum=key=>coverage.reduce((total,r)=>total+Number(r[key]||0),0);
+  const fresh=sum('online'),saved=sum('saved'),docs=sum('document'),manual=sum('manual'),gaps=sum('missing');
+  const filled=fresh+saved+docs+manual;
+  counts.hidden=!coverage.length;
+  counts.replaceChildren();
+  if(coverage.length){
+    const metrics=[['С сайтов за эту проверку',fresh],['Ранее сохранено',saved],['Из прайсов',docs],['Введено вручную',manual],['Пусто',gaps]];
+    for(const [label,value] of metrics){
+      const box=document.createElement('div'),num=document.createElement('strong');
+      num.textContent=n(value);box.append(num,label);counts.append(box);
+    }
+  }
+  if(node){
+    const stamp=job.mode!=='saved'&&job.collection_finished_at;
+    const display=t=>new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
+    const notes=[];
+    if(ready&&stamp)notes.push('Проверка: '+display(stamp)+' МСК');
+    if(ready&&dates?.oldest)notes.push('Цены получены: '+display(dates.oldest)+' — '+display(dates.newest||dates.oldest)+' МСК');
+    if(ready&&dates?.older_30_days)notes.push('На момент выгрузки старше 30 дней: '+n(dates.older_30_days));
+    if(ready&&dates?.unknown)notes.push('Без даты: '+n(dates.unknown));
+    node.hidden=!notes.length;node.textContent=notes.join(' · ');
+  }
   if(job.status==='idle'||!matches&&!['queued','running','pausing'].includes(job.status)){
     $('bulkDownload').removeAttribute('href');
     $('bulkProgress').hidden=true;$('bulkResults').hidden=true;$('bulkRecent').textContent='';
-    $('bulkStatus').textContent='Excel — из сохранённых цен.';return;
+    $('bulkStatus').textContent='«Обновить цены» проверит сайты. «Скачать Excel» выгрузит уже сохранённые цены.';return;
   }
   const running=['queued','running','pausing'].includes(job.status);
   const checks=Number(job.completed_checks||0).toLocaleString('ru-RU')+' из '+Number(job.total_checks||0).toLocaleString('ru-RU');
   const summary={queued:'Готовлю обновление…',running:'Проверено '+checks,pausing:'Сохраняю цены…',paused:'Пауза · проверено '+checks,partial:'Часть сайтов недоступна · проверено '+checks,done:'Проверка завершена',error:'Проверка прервана'};
   let status=job.mode==='saved'?'Excel из сохранённых цен':(summary[job.status]||'');
-  if(job.export_outdated&&job.status==='done')status='При скачивании Excel учтёт последние изменения';
-  if(job.export_status==='running')status='Создаётся Excel…';
-  else if(job.export_status==='error'||job.status==='error')status=job.message||'Не удалось завершить. Повторите попытку.';
-  else if(job.export_status==='ready'&&!job.export_outdated&&job.mode==='saved')status='Excel из сохранённых цен готов';
-  else if(job.export_status==='ready'&&job.status==='done'&&job.outcomes?.failed)status='Проверка завершена · есть пропуски';
+  if(job.export_status==='running')status='Создаётся Excel… Дождитесь готовности файла.';
+  else if(job.export_status==='error')status='Excel не готов. Нажмите «Скачать Excel» ещё раз. '+(job.message||'');
+  else if(job.export_outdated&&!running)status='Цены изменились. Нажмите «Скачать Excel», чтобы собрать новый файл.';
+  else if(ready&&!running){
+    const incomplete=job.status!=='done'||Number(job.pending_checks)>0;
+    const prefix=job.mode==='saved'?'Без онлайн-проверки. Excel из сохранённых цен готов.':
+      incomplete?'Проверка не завершена. Можно скачать промежуточный Excel.':
+      'Проверка завершена. Можно скачать Excel.';
+    const warning=coverage.length&&!filled?'В файле нет цен. Обновите цены или добавьте прайс.':
+      job.mode!=='saved'&&coverage.length&&!fresh?'В файле нет цен с сайтов за эту проверку.':'';
+    status=coverage.length&&!filled?warning:prefix+(warning?' '+warning:gaps?' Есть пустые ячейки.':'');
+    
+  }else if(job.status==='running'&&job.mode!=='saved')status='Идёт проверка: '+checks+'. Дождитесь окончания для полной выгрузки.';
+  else if(job.status==='paused')status='Пауза: проверено '+checks+'. Продолжите обновление или скачайте промежуточный Excel.';
+  else if(job.status==='error')status=job.message||'Проверка прервана. Повторите попытку.';
+  else if(job.status==='done'&&job.mode!=='saved')status='Проверка завершена. Нажмите «Скачать Excel», чтобы собрать файл.';
+  $('bulkStatus').dataset.tone=ready&&!running&&coverage.length&&filled&&!gaps&&!saved&&fresh&&job.status==='done'&&!job.pending_checks?'ok':'';
   $('bulkStatus').textContent=status;
   $('bulkProgress').hidden=!running||job.mode==='saved';$('bulkProgress').value=job.percent||0;
   const download=$('bulkDownload');

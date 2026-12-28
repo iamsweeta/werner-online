@@ -44,7 +44,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));async function until(f){for(let
  assert.ok(Number($('rateChart').querySelector('svg').getAttribute('viewBox').split(' ')[2])<=375);
  $('graphScopeSelect').value='large';$('graphScopeSelect').dispatchEvent(new w.Event('change'));
  assert.equal($('heavyRangeTo').max,'18');assert.match($('heavyRangeLabel').textContent,/100–20.?000/);
- assert.match($('graphDescription').textContent,/Ставка/);assert.match($('rateChart').textContent,/12/);
+ assert.match($('graphDescription').textContent,/Цена за килограмм/);assert.match($('rateChart').textContent,/12/);
  $('heavyRangeTo').value='12';$('heavyRangeTo').dispatchEvent(new w.Event('input'));assert.match($('heavyRangeLabel').textContent,/1.?500/);
  $('matrixBody').querySelector('[data-price-profile="w100"]').click();assert.equal($('manualPriceUnit').value,'rub_per_kg');assert.equal($('manualPriceValue').value,'12');assert.equal($('manualPriceUnit').disabled,true);$('manualPriceClose').click();
  $('cityTab').click();await until(()=>$('matrixBody').rows.length===5&&$('summaryRoute').textContent.includes('Доставка'));

@@ -199,7 +199,7 @@ class BulkManager:
             started=int(progress['started'] or 0);done=int(progress['finished'] or 0)
         job.update({'job_id':ident,'scope':config['scope'],'origins':config.get('origins'),'destinations':config.get('destinations'),'companies':config['companies'],
                     'price_dates':config.get('price_dates') if job['export_status']=='ready' and not outdated else None,
-                    'collection_seconds':config.get('collection_seconds'),'pending_checks':max(0,total*len(config['companies'])-sum(outcomes.values())),
+                    'collection_finished_at':config.get('collection_finished_at'),'collection_seconds':config.get('collection_seconds'),'pending_checks':max(0,total*len(config['companies'])-sum(outcomes.values())),
                     'collection_budget_seconds':480,'blocked_sources':config.get('blocked_sources',{}),
                     'coverage':config.get('coverage') if job['export_status']=='ready' and not outdated else None,
                     'mode':config.get('mode','online'),'include_imports':config.get('include_imports',True),
@@ -425,6 +425,7 @@ class BulkManager:
                 state='done' if full else 'running' if more else 'partial' if only_blocked else 'paused'
                 # Mark the hand-off atomically. Otherwise a final poll while we
                 # release parser memory can end monitoring before Excel starts.
+                if not more:config['collection_finished_at']=now()
                 exporting='idle' if more or paused_by_user else 'running'
                 db.execute('UPDATE jobs SET status=?,export_status=?,config=?,message=?,updated_at=? WHERE id=?',
                            (state,exporting,json.dumps(config,ensure_ascii=False),message,now(),ident))
